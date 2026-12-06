@@ -12,7 +12,7 @@ commands, session list. Martin's laptop is the target; nothing is distributed.
   only the protocol, so a native client per platform is the same pattern.
 - **Menu bar app** (`MenuBarExtra` with the window style), not a Dock app: a companion that shows progress and asks
   for approvals belongs in the menu bar. SwiftUI, macOS 26 only (Martin's machine), Swift 6 strict concurrency.
-  Plus a **main window** (decided 2026-10-31, #4) for long work: conversations | chat, with a terminal under it. The popover stays for
+  Plus a **main window** (decided 2026-10-31, #4) for long work: conversations | chat. The popover stays for
   a glance and approvals and opens the window. Opening the app yourself (Finder, Spotlight, the Dock, or again while
   it runs) opens the window; a launch at login stays in the menu bar (`SMAppService` login items don't carry
   `keyAELaunchedAsLogInItem`, so a launch within a minute of Finder's, which starts with each login session, counts
@@ -22,11 +22,11 @@ commands, session list. Martin's laptop is the target; nothing is distributed.
   beta. Endfield design language (paper and ink, yellow for the one primary action, hairlines, key-hint strip; square
   edges until #68; since #69 the window wears **a3**, Endfield-faithful, with its own small radii: `Radius.tag` 3 state
   tags, tags, key caps; `control` 4 cards, rows, buttons, fields, avatars, panel rows; `s` 6 menus; `m` 8 the section
-  panel; `pill` 15 the model dropdown; the chat's transcript and composer keep #68's `l` 12 / `xl` 16 until their own
+  panel; `pill` 15 (the model dropdown's, gone since #94); the chat's transcript and composer keep #68's `l` 12 / `xl` 16 until their own
   redesign; edge-to-edge bands and the 8 pt identity squares stay square), **light mode only** (forced at launch with `NSApp.appearance = .aqua`, so a Mac in dark mode doesn't turn system-colored text white on paper), **Inter and JetBrains Mono**, bundled (SIL OFL; #33; Inter up to Black for the B2 sidebar, #65). Every colour, spacing, type role, size, radius, stroke, opacity, shadow and motion value comes from `design/tokens.json` through `scripts/gen-tokens.py` into TrismegistusUI's generated `Tokens.swift` (`Ink.*` roles, `Palette.*`, `Space.*`, `.typeRole(_:)`, `Size.*`, …); `scripts/check-tokens.sh` fails on a stale `Tokens.swift` or a raw literal in a view. Spacing is a strict scale (2, 4, 8, 12, 16, 20, 24, 32, 40). Native controls
   with an Endfield surface; custom views only for content and identity (see the Controls page). Colors come from the
   Endfield palette (`endfield-dotfiles/theme/palette.json`), copied into an asset catalog. Buttons carry a trailing SF
-  Symbol; obvious actions (copy, new, send, stop, retry, open window, terminal) are icon-only with the word as tooltip
+  Symbol; obvious actions (copy, new, send, stop, retry, open window) are icon-only with the word as tooltip
   and accessibility label; Once / Session / Deny, Pair, Unpair and Steer keep their words. Session sources are icons.
 - **Two targets in one repo.** `TrismegistusKit` is a Swift package: protocol types, the relay client (WebSocket +
   REST), reconnect/replay, the state model. Pure Swift, no UI, no dependencies beyond Foundation. `App/` is the
@@ -75,6 +75,14 @@ commands, session list. Martin's laptop is the target; nothing is distributed.
   runs `xcodegen generate` and `xcodebuild` (compile check, unsigned); `--install` builds ad-hoc signed and copies the
   `.app` into `~/Applications/`. Martin opens the app himself (the script never launches it). Kit tests run with
   `scripts/linux-test.sh` and `scripts/mac-test.sh`. The Mac is kept awake by caffeinate.
+- **A complement to Hermes Desktop** (2026-12-06, xMuramasa/hermetica#2; #91, #92, #93, #94): Hermes Desktop is the
+  workbench (long chats, files, git, terminal, configuration, routines); Trismegistus keeps the menu bar, approvals and
+  alerts, the chat, the GitHub and Agents review console, and the phone. So the terminal drawer, the Jobs and Commands
+  sections, the model and effort menus, the context meter and the handoff sheet (with the Hand off action) moved to
+  Hermes Desktop. The app never calls `/api/terminal`, `/api/jobs`, `/api/models`, `/api/session-models` or
+  `/api/session-efforts`, and sets no model or effort (new conversations use Hermes' default); the relay drops the
+  terminal and jobs routes in xMuramasa/hermes-relay#48. Chains handed off earlier still show as one conversation
+  (`/api/links`, `HandoffChain`); a run's commands chip still unfolds its cards; cron conversations stay in the list.
 - Tracking: GitHub Issues on this repo plus the "Work" project. Direct commits to `main`, `Fixes #N`.
 
 ## Architecture
@@ -92,8 +100,7 @@ TrismegistusKit/
                    late history) implemented and tested here from day one
     Search/        MessageSearch (the chat list's search inside messages, #76), FindSteps (⌘F's matches and stepping)
     Keychain/      TokenStore protocol + KeychainTokenStore + InMemoryTokenStore (tests)
-    Terminal/      TerminalLink (actor): one shell over `/api/terminal`, read one frame at a time with `next()`;
-                   TerminalSocket: the socket with binary frames and close codes
+    Handoff/       HandoffChain and the store's thread helpers: conversations linked by `/api/links` show as one
   Tests/TrismegistusKitTests/
     ContractTests  (examples round-trip), RelayClientTests (against an in-process WebSocket fake serving recorded
     frames: auth → ready, subscribe → replay → live, ping/pong, drop → reconnect → resubscribe), StoreTests
@@ -140,42 +147,38 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   (the relay rewound, then failed to start the run) the text goes to the composer, so the next send is a plain prompt.
   Files a run changed are not restored; other devices see the rewind at their next history load.
 - **Main window: three columns** (#68, design 13 `#a2` in `design/opendesign/13-three-column/`, skinned `#a3` in #69; our own layout,
-  `WindowColumns`, not `NavigationSplitView`): a floating **section panel**, the **list column** and the **detail**, and
-  in Chat the terminal drawer under the detail (`⌘⌥T`, #64). The title bar is transparent over a full-size content view
+  `WindowColumns`, not `NavigationSplitView`): a floating **section panel**, the **list column** and the **detail**
+  (the terminal drawer, #64, went in #91). The title bar is transparent over a full-size content view
   (`.hiddenTitleBar`) and there is **no top bar**: the window's buttons sit in the panel's top row (moved there by
-  `TrafficLights`), the sidebar toggle at its top-right; the link moved to the device row, the terminal toggle and
-  Settings into the detail headers. The panel (#69) is translucent dark-panel grey (93 % at the top to 86 % at the
+  `TrafficLights`), the sidebar toggle at its top-right; the link moved to the device row, Settings into the
+  detail headers. The panel (#69) is translucent dark-panel grey (93 % at the top to 86 % at the
   bottom) with a faint white hairline, `m` corners and its top-right corner cut at 45°, no shadow; 300 pt, 8 pt in from
   the window's top, left and bottom. Under the top row a `// TRISMEGISTUS ——— v0.9` label line, then a **tree** of 36 pt
   rows (icon, label in Inter 13/500 on-steel, what it says at the right in contour grey; Martin, 2026-11-10): **Chats**
   first (white, 600), with a chevron beside it that folds its children (`window.chatsOpen`), then the kinds indented
   under it along a vertical hairline under its icon: App, Telegram, Terminal, One-shots, Cron, any other source by name
   and All, with counts and a glyph-only tag of their strongest state; picking a kind elsewhere switches to Chat. Then
-  GitHub (Needs-check count), Agents (running count), Jobs (failed mark) and Commands. The deepest current row you can
+  GitHub (Needs-check count) and Agents (running count). The deepest current row you can
   see is **lit** (white at 10 %, white 600 text) with a 3 pt yellow bar at its left edge: the current kind while in Chat,
   Chats itself while folded (it then shows Chat's strongest state), else the section. The window's ground under panel and
   list is the contour paper (`EndfieldBackdrop`). The **device row** at the bottom (28 pt avatar, `macbook` 13/600, a dot with `linked · <host>`, `connecting · …` or `offline · …`,
   and `…` with Settings and Unpair, which opens Settings' confirmation through `settings.confirmUnpair`). Hiding the
   panel (its toggle, View menu, ⌃⌘S) leaves list and detail; the list header then keeps room for the window's buttons
   and the toggle. The list column is lightly frosted (sunken at 42 %), 380–720 pt (520 by default, `window.listWidth`, dragged at its rule), and
-  gives way to keep the detail 484 pt wide, so at a 1180 pt window it is 380. **Five sections** (#41, #57): Chat,
-  GitHub, Agents, Jobs, Commands, picked in the panel or with ⌘1…⌘5 (View menu; tooltips `Chat (⌘1)` …). Each section
+  gives way to keep the detail 484 pt wide, so at a 1180 pt window it is 380. **Three sections** (#41, #57; Jobs and
+  Commands went in #92 and #93): Chat, GitHub, Agents, picked in the panel or with ⌘1…⌘3 (View menu; tooltips `Chat (⌘1)` …). Each section
   has its own list (a header with the title centred, `// APP` in tracked caps then the count as the one large numeral,
   28/500, and the section's actions at the right; a filter with its `⌘K` key cap, which ⌘K focuses; arrow keys move the
-  selection) and detail. Chat's header has `…` (Rename, Tags, Hand off for the open conversation) at the left and the
+  selection) and detail. Chat's header has `…` (Rename, Tags for the open conversation) at the left and the
   yellow `+` at the right, which steps down to a thin-edged white button while the open conversation runs (Steer is the
   yellow action then). Every detail starts with the frosted `DetailHeader` (52 pt: 28 pt avatar, title 14/600 and
-  subtitle 11 pt on the left; its readings and actions, then the terminal and Settings buttons, on the right; under it
+  subtitle 11 pt on the left; its readings and actions, then the Settings button, on the right; under it
   the 2 pt title rule, edge to edge: rule grey with an 8 pt dark-panel tick and, after a 4 pt gap, a 56 pt yellow
   segment). Details: Chat the conversations (pin, rename, tags, delete, new)
   and the conversation; GitHub the Work board by status (repo, priority and list-kind pickers, Done folded) and the
-  issue; Agents the runs and the agent's detail: the result on top, then the run's steps as tool rows; Jobs the
-  jobs (+ New job; rows `daily 03:00 · next 13 h · ok 10 h`) and the job's detail (a pinned header with Pause, Run now and
-  Edit; a readout of cadence, the next 3 runs and the last result; the prompt as Markdown folded at 160 pt; the runs;
-  the settings), or the form in its place while editing (24-hour time picker); Commands "All conversations" and the conversations with matching
-  calls (the filter is the log's search) and the log (failed-only in its header). Each section keeps its own selection
+  issue; Agents the runs and the agent's detail: the result on top, then the run's steps as tool rows. Each section keeps its own selection
   (`window.section`, `window.selection.<section>`; Chat keeps `window.selectedSession`). Opening a conversation from
-  GitHub, Agents, Jobs, Commands or a notification switches to Chat with it selected. The list column's ground is sunken
+  GitHub, Agents or a notification switches to Chat with it selected. The list column's ground is sunken
   at 42 % (`surface.sidebar`) with ink text (`text.on-sidebar`, `text.on-sidebar-secondary`); every row there is a card
   (below), Chat's a mission card (#72), the other sections' with their own content. The daily feed runs are ordinary read-only
   cron conversations, listed like every other cron run (the news itself is read at news.lab.x-muramasa.dev).
@@ -196,31 +199,15 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   switches tab. A tab is marked by its conversations' strongest state (approval > running > failed > done, the last two unseen run
   ends, #66; MORE shows the strongest among its entries): in the popover a dot for approval and running, the cross or
   check for failed and done. Opening a conversation
-  from a notification, Jobs, GitHub, Agents or Commands switches to its kind's tab (All stays All), + New makes an app
+  from a notification, GitHub or Agents switches to its kind's tab (All stays All), + New makes an app
   conversation and switches to APP, and a tab switch keeps the open conversation in the detail until another is
   picked. A Telegram chat continued in the app is an app conversation (APP, its Telegram part folded above). The
   popover's list has the same tabs and follows the window's (one choice, `chat.kind`).
-  The Commands section's conversation list is not filtered. The chat keeps messages and answers; each run shows one chip (`>_ 4 COMMANDS · 6.1 s · 1 failed`) that unfolds the run's cards in place (#58); Hermes' answers render lists, task lists and headings, and the input sits in one composer block with the run line above it.
-  The chip's context menu has "Show in Commands", which opens Commands with this conversation selected. In the window
-  the composer is a floating block (`xl`, a 1 pt rule edge, 8 pt in from the detail's sides and bottom; in the popover
+  The chat keeps messages and answers; each run shows one chip (`>_ 4 COMMANDS · 6.1 s · 1 failed`) that unfolds the run's cards in place (#58); Hermes' answers render lists, task lists and headings, and the input sits in one composer block with the run line above it.
+  In the window the composer is a floating block (`xl`, a 1 pt rule edge, 8 pt in from the detail's sides and bottom; in the popover
   a band with a rule on top); messages and code blocks have `l` corners, the chip `m`. **No mono outside code blocks
-  and the terminal drawer** (#68): `YOU // 13:42`, `HERMES // …`, run times, the run line and its key caps are Inter
+  and the command cards** (#68): `YOU // 13:42`, `HERMES // …`, run times, the run line and its key caps are Inter
   with tabular figures; inline code is an Inter chip on sunken.
-  The **Commands** section lists recent calls across conversations, grouped by conversation with the newest first (filters: failed, conversation,
-  search; One line, on by default, shows each call as a row), synced incrementally and cached per relay in the app's Caches (deleted on unpair). It is not
-  a shell; a call's card shows `$ command`, then output, exit code and duration. Live output arrives when a command
-  finishes and is cut at 4,000 characters; past calls come from the Hermes history (every source, output in full).
-  The **terminal drawer** (#64) is a real shell on optiplex, as the user Hermes runs as, in `~`, streamed over the relay
-  (`/api/terminal`, trismegistus#31); the app starts no local process. The detail header's terminal button and `⌘⌥T` (View menu) toggle it
-  under the composer at the detail's full width, Chat only: elsewhere the button is disabled with "The terminal pane is
-  Chat only". SwiftTerm's `TerminalView` fed by `TerminalLink`: `xterm-256color`, selection, copy, paste, 10,000 lines of
-  scrollback, `dark-panel` ground, `on-steel` text, yellow cursor, the 16 ANSI colours from `color.role.ansi`, JetBrains
-  Mono 12 (the font's own line height: SwiftTerm has no line spacing). 200 pt tall; dragging the top edge sets 120–480 pt
-  (`window.terminalHeight`). One shell per app run: hiding the drawer or closing the window keeps it, and unpairing ends
-  it. The drawer stays closed at launch, so no shell starts until it is asked for. When the shell ends a muted line says so (`[shell ended · exit 0]`, `[connection lost]`,
-  `[terminal closed by the server: access ended]`) and the next Return or the next open starts a new one; the app never
-  reconnects a shell on its own. A refusal shows the relay's message as it is, plus the `systemctl --user start
-  trismegistus-term` fix for `unavailable` and `not_configured`.
 - **The a3 skin** (#69, design 13 `#a3` and `#a3-<section>` in `design/opendesign/13-three-column/`, Martin
   2026-11-10; it replaced B2 (#65, #68) in the window): no black on light grounds (ink is for text), yellow as a line
   rather than a fill (the `+`, the title rule's segment, the lit row's bar, the RUN tag), quiet type (titles Inter
@@ -269,9 +256,7 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   The other sections in a3: `//` labels on their cards (`// RESULT`, `// PROMPT`, a comment's author), section cards
   white at 88 % with a rule hairline and `control` corners, the segmented control (GitHub's Board / Needs check) white
   with the chosen part ink and underlined in 2 pt yellow, the Needs-check panel's 2 pt yellow top line with a faint glow,
-  a run's steps under a `// 9 STEPS` label line (no orange header, no accent column), job readouts and times in Inter,
-  Commands' one-line calls as light rows 4 pt apart with a 3 pt terminal-green or terminal-red left edge (the command
-  itself stays mono), status chips as light tags with a coloured bar, and buttons as thin-edged `control` rectangles in
+  a run's steps under a `// 9 STEPS` label line (no orange header, no accent column), times in Inter, status chips as light tags with a coloured bar, and buttons as thin-edged `control` rectangles in
   tracked caps (`hairlineControls`: on in the list column, the detail headers, the sections' details and the chat).
   **The chat in a3** (#71, design 13 `#a3`, render 13e-a3-chat): the transcript and the composer sit straight on the
   backdrop (no paper column). Labels `YOU // 13:42`, `HERMES // 13:49` tracked 10/600/0.14 em, `secondary`; your
@@ -289,7 +274,7 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   scrolls under the panel, the list or the header, and a material's blur would wipe out the contour lines the list is
   meant to show faintly); the glows (`selection-glow`, `check-glow`, `plus-glow`); the 50 pt pitch. A `.shadow` goes on
   the fill alone: on a stack it is one shadow per child.
-- **Thinking and effort** (#74, design 16 `#16a`, `#16d`, `#16-states` in `design/opendesign/16-qol/`; relay
+- **Thinking** (#74, design 16 `#16a`, `#16-states` in `design/opendesign/16-qol/`; relay
   trismegistus#32): in the window's chat a finished turn with stored thinking (the history's `reasoning` on assistant
   messages) gets a `∴ THINKING · N STEPS ⌄` chip under its answer, in the commands chip's style and before it (N: the
   turn's assistant messages with thinking; no chip without any: effort Off, a model that doesn't think, older
@@ -300,16 +285,7 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   `· thinking: "<first line of the newest stored thought>"`, one line cut at its tail: the runs API doesn't stream
   thinking, so the store fetches the end of the history 1 s after the last `tool.completed` (one fetch at a time,
   the live timeline untouched); the chip comes when the run ends and the history reloads. The `∴` is the system font's
-  (Inter has none). **Effort** is its own pill right of the model's in the window header (`∴ High ⌄`, `∴ Default` in
-  secondary when nothing is chosen), only for app conversations whose model has `reasoning != false`: a native menu
-  with one Effort section (Default "Hermes' setting", Off "no thinking", Low, Medium, High, Extra high, Max; notes under
-  the names, a native menu having no trailing text) and a disabled "Applies from the next message."; wire values `null`,
-  `none`, `low`, `medium`, `high`, `xhigh`, `max` (`PUT /api/sessions/:id/effort`, loaded with the session models
-  from `GET /api/session-efforts`, set optimistically with rollback). Fast mode stays out (it bills extra usage on
-  Claude plans); the popover keeps its model text; a handoff doesn't copy the effort. **Narrow windows:** the header
-  (`FittedHeader`) keeps the title 120 pt where it can: first the context meter shows only its percentage, then the
-  model pill drops `claude-`; the effort pill and the icon buttons never hide. At 1560 pt that holds; at 1180 pt (a
-  484 pt detail) both steps leave the title about 20 pt.
+  (Inter has none). The effort pill, the model menu and the context meter went in #94 (Hermes Desktop has them).
 - **Search and find** (#76, design 18 `#a3-s1`, `#a3-s3`, `#a3-s-states` in `design/opendesign/18-search/`; relay
   hermes-relay#34): the chat list's filter still filters titles at once; from 2 characters (trimmed), 300 ms after the
   last keystroke, it also asks `GET /api/search?q=&limit=50` (Hermes' own message index through the agents helper: your
@@ -374,9 +350,7 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   apply). Keys: `notifications.approvalRequests`, `notifications.runFinishedWhileClosed`, `notifications.runFailed`
   (absent: as run finished), `notifications.sound.approval|finished|failed` (defaults Default, Glass, Basso; while
   `sound.approval` is absent, the old `notifications.approvalSound` off reads as None). Settings is Inter throughout.
-- **Pairing sheet:** first launch; paste the code; shows the relay URL from the QR payload. A paired Mac has no terminal
-  yet: turn it on once on optiplex, for a manager device, with `docker exec trismegistus-relay trismegistus-relay devices
-  terminal macbook on`, and start the helper with `systemctl --user start trismegistus-term`.
+- **Pairing sheet:** first launch; paste the code; shows the relay URL from the QR payload.
 
 Not in v1: dark mode, multiple relays, streaming deltas (the relay has streaming off), Sparkle updates, Linux
 (a Quickshell module in endfield-dotfiles is the Linux plan, not this repo), Windows.
@@ -387,11 +361,6 @@ Not in v1: dark mode, multiple relays, streaming deltas (the relay has streaming
   never message text or approval commands.
 - TLS to `hermes.lab.x-muramasa.dev` (tailnet-only name, Caddy certificate); ATS defaults, no exceptions.
 - The app is sandboxed with the network-client entitlement and read-only access to the files the user picks or drops (`com.apple.security.files.user-selected.read-only`, for attaching images, #43); nothing else.
-- The terminal drawer is a shell on optiplex, with everything the user Hermes runs as can do there. It needs a manager
-  device holding a per-device grant, off by default, which the relay checks at open and every 2 s after. To turn it off
-  on optiplex: `devices terminal macbook off` (closes the shell within 2 s), or `devices revoke macbook` to un-pair the
-  device altogether (through `docker exec trismegistus-relay trismegistus-relay …`). The stream is never logged by the
-  app or the relay, and a program on the host can't write the Mac's clipboard (OSC 52 is dropped).
 
 ## Phases
 
@@ -406,7 +375,7 @@ the report goes on the phase's issue. Phase 1 can run entirely from optiplex exc
 
 ## Decided (2026-10-31, #4 and #5)
 
-1. Popover **and** a main window (conversations | chat | terminal).
+1. Popover **and** a main window (conversations | chat | terminal; the terminal went to Hermes Desktop in #91).
 2. Approval notifications play the default sound; a Settings toggle turns it off (since #66 a Sound menu per event:
    None turns it off).
 3. Markdown with code blocks drawn as views with a copy button.

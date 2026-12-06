@@ -83,7 +83,7 @@ struct AgentsView: View {
     /// One line over the agents already fetched, which stay.
     private func notice(_ error: AgentsError, board: AgentBoard) -> some View {
         HStack(spacing: Space.s) {
-            Image(systemName: JobsView.failedSymbol).font(.system(size: Icon.m)).accessibilityHidden(true)
+            Image(systemName: "exclamationmark.triangle").font(.system(size: Icon.m)).accessibilityHidden(true)
             Text(AgentsError.describe(error)).typeRole(.callout).lineLimit(2)
             Spacer(minLength: Space.s)
             EndfieldButton("Retry", symbol: Symbol.retry, kind: .quiet, iconOnly: true) { Task { await board.refresh() } }
@@ -160,9 +160,14 @@ private struct AgentRow: View {
         (effort(agent) + [age(agent, now: now)].compactMap { $0 }).joined(separator: " · ")
     }
 
+    /// "2 min ago", "in 5 hr".
+    private static func relative(_ date: Date, now: Date) -> String {
+        date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated))
+    }
+
     private static func age(_ agent: Agent, now: Date) -> String? {
-        if agent.alive { return agent.started.map { "started \(JobDetail.relative($0, now: now))" } }
-        return (agent.ended ?? agent.started).map { "ended \(JobDetail.relative($0, now: now))" }
+        if agent.alive { return agent.started.map { "started \(relative($0, now: now))" } }
+        return (agent.ended ?? agent.started).map { "ended \(relative($0, now: now))" }
     }
 
     /// A finished run's turns and duration.

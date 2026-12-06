@@ -16,10 +16,8 @@ final class AppModel {
     /// Nil until paired. Per-session state (`sessions[id]`), `open`/`close`, history and the REST calls live here.
     private(set) var store: SessionStore?
     /// This device's name and role (`GET /api/me`), fetched on each (re)connect and when the app comes to the
-    /// foreground; Jobs, GitHub and Agents all read it.
+    /// foreground; GitHub and Agents read it.
     private(set) var device: DeviceProfile?
-    /// Hermes' cron jobs (#21), refreshed on each (re)connect.
-    private(set) var jobs: JobBoard?
     /// The GitHub row and view (#22): the Work board; a new one per connection.
     private(set) var github: GitHubModel?
     /// Background agents (#23): polled every 15 s while connected for the menu bar glyph's mark
@@ -204,8 +202,8 @@ final class AppModel {
     /// Disconnects and forgets the token. The relay keeps the device until it is revoked there.
     func unpair() async throws {
         await disconnect()
-        // The command log's cache holds command output from this relay.
-        try? FileManager.default.removeItem(at: CommandLog.cacheURL(for: relayURL))
+        // The removed Commands section's cache (#93) holds command output from this relay.
+        try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "commands-\(relayURL.host() ?? "relay").json"))
         try? FileManager.default.removeItem(at: Self.imagesURL(for: relayURL))
         deviceName = nil
         defaults.removeObject(forKey: Keys.deviceName)
@@ -250,18 +248,15 @@ final class AppModel {
         self.store = store
         let device = DeviceProfile(rest: store.rest)
         self.device = device
-        let jobs = JobBoard(rest: store.rest, device: device)
-        self.jobs = jobs
         github = GitHubModel(rest: store.rest, device: device)
         let agents = AgentBoard(rest: store.rest, device: device)
         self.agents = agents
         store.start()
-        // The session list and the jobs are reloaded on every (re)connect.
+        // The session list is reloaded on every (re)connect.
         watch = Task { [weak self] in
             for await state in Observations({ store.connection }) {
                 guard case .connected = state else { continue }
                 Task { await device.refresh() }
-                Task { await jobs.refresh() }
                 Task { await agents.refresh() }
                 do {
                     try await store.refreshSessions()
@@ -301,7 +296,6 @@ final class AppModel {
         await store?.stop()
         store = nil
         device = nil
-        jobs = nil
         github = nil
         agents = nil
     }

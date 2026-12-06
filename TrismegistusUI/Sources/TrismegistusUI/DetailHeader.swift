@@ -65,48 +65,11 @@ public extension DetailHeader where Mark == EmptyView {
     }
 }
 
-/// The detail header's terminal button, Chat only (⌘⌥T is the View menu's). While the drawer is open it reads pressed:
-/// ink with a white glyph.
-public struct TerminalToggle: View {
-    let section: WindowSection
-    let isOpen: Bool
-    let action: () -> Void
-
-    public init(section: WindowSection, isOpen: Bool, action: @escaping () -> Void) {
-        self.section = section
-        self.isOpen = isOpen
-        self.action = action
-    }
-
-    var isAvailable: Bool { section == .chat }
-    var isPressed: Bool { isAvailable && isOpen }
-    var help: String { isAvailable ? "Toggle terminal (⌘⌥T)" : "The terminal pane is Chat only" }
-
-    public var body: some View {
-        Button(action: action) { IconCell(symbol: Symbol.terminal, isOn: isPressed) }
-            .buttonStyle(.plain)
-            .disabled(!isAvailable)
-            .opacity(isAvailable ? 1 : Opacity.outlineOnDark)
-            .help(help)
-            .accessibilityLabel("Terminal")
-            .accessibilityAddTraits(isPressed ? .isSelected : [])
-    }
-}
-
-/// What the top bar held, at the end of a detail header (#68): the terminal toggle and Settings (⌘,).
+/// What the top bar held, at the end of a detail header (#68): Settings (⌘,).
 public struct WindowTools: View {
-    let section: WindowSection
-    let terminalOpen: Bool
-    let toggleTerminal: () -> Void
-
-    public init(section: WindowSection, terminalOpen: Bool, toggleTerminal: @escaping () -> Void) {
-        self.section = section
-        self.terminalOpen = terminalOpen
-        self.toggleTerminal = toggleTerminal
-    }
+    public init() {}
 
     public var body: some View {
-        TerminalToggle(section: section, isOpen: terminalOpen, action: toggleTerminal)
         SettingsLink { IconCell(symbol: Symbol.settings) }
             .buttonStyle(.plain)
             .help("Settings (⌘,)")

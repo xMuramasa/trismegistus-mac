@@ -2,11 +2,10 @@ import SwiftUI
 import TrismegistusKit
 import TrismegistusUI
 
-/// The window in three columns (#68, design 13 #a2): the floating section panel (the five sections, the Chats group
-/// with the kinds, the paired device), the list column of the current section, and its detail; in Chat the terminal
-/// drawer sits under the detail (#64). There is no top bar: the window's buttons sit in the panel, the device row holds
-/// the link, each detail header the terminal and Settings buttons. The panel's toggle, the View menu and ⌃⌘S hide and
-/// show it. Each section keeps its own selection.
+/// The window in three columns (#68, design 13 #a2): the floating section panel (the three sections, the Chats group
+/// with the kinds, the paired device), the list column of the current section, and its detail. There is no top bar: the
+/// window's buttons sit in the panel, the device row holds the link, each detail header the Settings button. The panel's
+/// toggle, the View menu and ⌃⌘S hide and show it. Each section keeps its own selection.
 struct MainWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
@@ -14,9 +13,6 @@ struct MainWindow: View {
     @AppStorage(WindowSection.chat.selectionKey) private var selectedSession = ""
     @AppStorage(WindowSection.github.selectionKey) private var selectedIssue = ""
     @AppStorage(WindowSection.agents.selectionKey) private var selectedAgent = ""
-    @AppStorage(WindowSection.jobs.selectionKey) private var selectedJob = ""
-    /// `""`: all conversations.
-    @AppStorage(WindowSection.commands.selectionKey) private var commandsConversation = ""
     /// Chat's kind (App, Telegram, Terminal, One-shots, Cron, a source, All), shared with the popover.
     @AppStorage("chat.kind") private var chatKind = ConversationKind.app
     @AppStorage("window.sidebarShown") private var panelShown = true
@@ -24,10 +20,6 @@ struct MainWindow: View {
     @AppStorage("window.chatsOpen") private var chatsOpen = true
     /// Read by Settings: open its Unpair confirmation (the device row's Unpair).
     @AppStorage("settings.confirmUnpair") private var confirmUnpair = false
-    @State private var commandsSearch = ""
-    private let terminal = TerminalSession.shared
-    /// The session list the Commands log fetched last, for its list's titles.
-    @State private var commandSessions: [SessionInfo]?
     @FocusState private var filterFocused: Bool
     /// ⌘F's bar on the open conversation (#76), nil while closed.
     @State private var find: FindRequest?
@@ -40,12 +32,7 @@ struct MainWindow: View {
 
     private var chatSelection: Binding<String?> { optional($selectedSession) }
 
-    /// Commands' "All conversations" row is tagged `""`.
-    private var commandsSelection: Binding<String?> {
-        Binding(get: { commandsConversation }, set: { commandsConversation = $0 ?? "" })
-    }
-
-    /// A notification's chat, or a conversation opened from Jobs, GitHub, Agents or Commands.
+    /// A notification's chat, or a conversation opened from GitHub or Agents.
     private var opening: Binding<String?> {
         Binding(get: { chatSelection.wrappedValue }, set: { $0.map(open) })
     }
@@ -77,13 +64,6 @@ struct MainWindow: View {
         findFocused = true
     }
 
-    /// The chip's "Show in Commands": this conversation's calls, whatever the search was.
-    private func showCommands(_ id: String) {
-        commandsSearch = ""
-        commandsConversation = id
-        section = .commands
-    }
-
     var body: some View {
         WindowColumns(isPanelShown: $panelShown, listWidth: $listWidth) {
             panel
@@ -97,19 +77,17 @@ struct MainWindow: View {
         .ignoresSafeArea()
         .endfieldPaper()
         .background(TrafficLights(origin: lights))
-        .providesCommandLog(model)
         .selectsChatFromNotifications(model.notifications, selection: opening)
         .shows(section == .chat ? chatSelection.wrappedValue : nil, in: .window)
         .focusedSceneValue(\.sidebar, SidebarActions(isShown: panelShown, toggle: togglePanel, find: { filterFocused = true },
-                                                     section: section, select: { section = $0 }, toggleTerminal: toggleTerminal,
+                                                     section: section, select: { section = $0 },
                                                      findInConversation: section == .chat && chatSelection.wrappedValue != nil ? findInConversation : nil))
         // Another conversation closes the bar and its marks (a hit's own conversation keeps it: it set both).
         .onChange(of: selectedSession) { _, id in if find?.sessionID != id { find = nil } }
         .frame(minWidth: Size.windowMin.width, minHeight: Size.windowMin.height)
         .background(WindowFrameMemory(name: "TrismegistusMainWindow"))
         .onAppear {
-            terminal.attach(model)
-            // Before sections the side views were selections in Chat's key (`trismegistus.jobs`, …).
+            // Before sections the side views were selections in Chat's key (`trismegistus.github`, …).
             if let old = WindowSection.allCases.first(where: { selectedSession == "trismegistus.\($0.rawValue)" }) {
                 section = old
                 selectedSession = ""
@@ -147,13 +125,12 @@ struct MainWindow: View {
         }
     }
 
-    /// Chat: the strongest state among its conversations; GitHub: Needs check; Agents: running; Jobs: a failed last run.
+    /// Chat: the strongest state among its conversations; GitHub: Needs check; Agents: running.
     private func badges(_ summary: ConversationKind.Summary) -> [WindowSection: PanelBadge] {
         var badges: [WindowSection: PanelBadge] = [:]
         if let attention = summary.total.attention { badges[.chat] = .mark(ChatKindTabs.mark(attention)) }
         if let n = model.github?.board?.needsCheckCount, n > 0 { badges[.github] = .count(n) }
         if let n = model.agents?.runningCount, n > 0 { badges[.agents] = .count(n) }
-        if model.jobs?.anyFailed == true { badges[.jobs] = .mark(.failed) }
         return badges
     }
 
@@ -173,10 +150,6 @@ struct MainWindow: View {
         case .chat: ConversationSidebar(selection: chatSelection, filterFocus: $filterFocused, onOpenHit: openHit)
         case .github: GitHubSidebar(selection: optional($selectedIssue), filterFocus: $filterFocused)
         case .agents: AgentsSidebar(selection: optional($selectedAgent), filterFocus: $filterFocused)
-        case .jobs: JobsSidebar(selection: optional($selectedJob), filterFocus: $filterFocused)
-        case .commands:
-            CommandsSidebar(selection: commandsSelection, search: $commandsSearch, sessions: commandSessions,
-                            filterFocus: $filterFocused)
         }
     }
 
@@ -186,13 +159,12 @@ struct MainWindow: View {
             VStack(spacing: 0) {
                 if let id = chatSelection.wrappedValue {
                     ConversationHeader(sessionID: id)
-                    ChatView(sessionID: id, compact: false, onShowCommands: showCommands, find: $find, findFocus: $findFocused)
+                    ChatView(sessionID: id, compact: false, find: $find, findFocus: $findFocused)
                 } else {
                     Text("No conversation selected").typeRole(.caption).foregroundStyle(Ink.text.muted)
                         .padding(Space.s).background(Ink.surface.window)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(EndfieldBackdrop())
                 }
-                if terminal.isShown { TerminalDrawer(screen: terminal.screen) }
             }
         default: sectionDetail.environment(\.hairlineControls, true)
         }
@@ -203,9 +175,6 @@ struct MainWindow: View {
         switch section {
         case .github: GitHubView(selection: optional($selectedIssue).wrappedValue, onOpen: open)
         case .agents: AgentsView(selection: optional($selectedAgent), onOpen: open)
-        case .jobs: JobsView(selection: optional($selectedJob), onOpen: open)
-        case .commands:
-            CommandsView(conversation: commandsConversation, search: commandsSearch, sessions: $commandSessions, onOpen: open)
         case .chat: EmptyView()
         }
     }
@@ -214,22 +183,11 @@ struct MainWindow: View {
         withAnimation(Motion.panel) { panelShown.toggle() }
     }
 
-    private func toggleTerminal() {
-        guard section == .chat else { return }
-        withAnimation(Motion.panel) { terminal.toggle() }
-    }
 }
 
-/// The detail header's terminal and Settings buttons, wired to the shared shell.
+/// The detail header's Settings button.
 struct DetailTools: View {
-    let section: WindowSection
-
-    var body: some View {
-        let terminal = TerminalSession.shared
-        WindowTools(section: section, terminalOpen: terminal.isShown) {
-            withAnimation(Motion.panel) { terminal.toggle() }
-        }
-    }
+    var body: some View { WindowTools() }
 }
 
 /// What the window's View menu items act on, from the key main window.
@@ -239,7 +197,6 @@ struct SidebarActions {
     let find: @MainActor () -> Void
     let section: WindowSection
     let select: @MainActor (WindowSection) -> Void
-    let toggleTerminal: @MainActor () -> Void
     /// ⌘F (#76); nil with no conversation open in Chat.
     let findInConversation: (@MainActor () -> Void)?
 }
@@ -248,8 +205,8 @@ extension FocusedValues {
     @Entry var sidebar: SidebarActions?
 }
 
-/// View menu: the five sections (⌘1…⌘5), show or hide the section panel (⌃⌘S, the system's key for a sidebar), ⌘K for
-/// the current section's filter and ⌘⌥T for the terminal drawer (Chat only). Edit menu: ⌘F, find in the open conversation
+/// View menu: the three sections (⌘1…⌘3), show or hide the section panel (⌃⌘S, the system's key for a sidebar) and ⌘K
+/// for the current section's filter. Edit menu: ⌘F, find in the open conversation
 /// (#76; before the text system's Find items, so it comes first). Disabled unless the main window is key.
 struct SidebarMenuCommands: Commands {
     @FocusedValue(\.sidebar) private var sidebar
@@ -273,9 +230,6 @@ struct SidebarMenuCommands: Commands {
             Button("Find in List") { sidebar?.find() }
                 .keyboardShortcut("k")
                 .disabled(sidebar == nil)
-            Button("Toggle Terminal") { sidebar?.toggleTerminal() }
-                .keyboardShortcut("t", modifiers: [.command, .option])
-                .disabled(sidebar?.section != .chat)
         }
     }
 }

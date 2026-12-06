@@ -3,12 +3,10 @@ import TrismegistusKit
 import TrismegistusUI
 
 /// One conversation: approval banner, messages, working indicator, input. `compact` is the popover layout (tool and
-/// subagent rows inline); the window passes `compact: false` and gets one chip per run, whose menu reaches this
-/// conversation's calls in the Commands section through `onShowCommands`.
+/// subagent rows inline); the window passes `compact: false` and gets one chip per run, unfolding its calls in place.
 struct ChatView: View {
     let sessionID: String
     var compact: Bool = true
-    var onShowCommands: ((String) -> Void)? = nil
     /// ⌘F's bar (#76, the window's): shown while it is on this conversation.
     var find: Binding<FindRequest?> = .constant(nil)
     var findFocus: FocusState<Bool>.Binding? = nil
@@ -30,7 +28,6 @@ struct ChatView: View {
     @State private var workOpen = false
     /// Raised by Steer on an empty field: the field takes the focus.
     @State private var composerFocusRequests = 0
-    @State private var handingOff: SessionInfo?
     /// The composer's dragged height (0: auto-grow): kept in the window, per view in the popover.
     @AppStorage("composer.height") private var windowComposerHeight = 0.0
     @State private var popoverComposerHeight = 0.0
@@ -68,7 +65,7 @@ struct ChatView: View {
                     transcript(items, counts: counts, marks: marks, shown: 0..<split)
                 } tail: {
                     transcript(items, counts: counts, marks: marks, shown: split..<items.count)
-                    if let run { working(run) } else if let info, SessionCapabilities(info).canHandOff, Self.stalled(items) { stallRow(info) }
+                    if let run { working(run) }
                 }
                 // The window: Space.m under the header's title rule.
                 .padding(.vertical, compact ? Space.l : Space.m)
@@ -123,7 +120,6 @@ struct ChatView: View {
             draft = draft.isEmpty ? editing.text : draft + "\n\n" + editing.text // never drop what's typed
             self.editing = nil
         }
-        .handoffSheet($handingOff)
     }
 
     // MARK: Find in the conversation (#76, design 18c)
@@ -192,29 +188,6 @@ struct ChatView: View {
         steps.select(itemID: row)
     }
 
-    /// The last answer or error says the model stopped answering (Hermes' stall messages).
-    private static func stalled(_ items: [ChatItem]) -> Bool {
-        for item in items.reversed() {
-            switch item {
-            case .answer(_, let text, _), .note(_, let text, true): return HandoffDigest.isStall(text)
-            default: continue
-            }
-        }
-        return false
-    }
-
-    private func stallRow(_ info: SessionInfo) -> some View {
-        HStack(spacing: Space.s) {
-            Text("The model stopped answering. Continue in a new conversation from a digest of this one.")
-                .typeRole(.caption).foregroundStyle(Ink.text.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            EndfieldButton("Hand off", symbol: Symbol.handoff, kind: .primary) { handingOff = info }
-        }
-        .padding(Space.m)
-        .background(Ink.surface.sunken)
-        .overlay(Rectangle().strokeBorder(Ink.line.rule, lineWidth: Stroke.hairline))
-    }
-
     private var items: [ChatItem] {
         guard let state else { return [] }
         return ChatTimeline.items(state, compact: compact).filter {
@@ -224,11 +197,6 @@ struct ChatView: View {
             default: true
             }
         }
-    }
-
-    private var showCommands: (@MainActor () -> Void)? {
-        guard let onShowCommands else { return nil }
-        return { onShowCommands(id) }
     }
 
     private func banner(_ approval: PendingApproval) -> some View {
@@ -254,7 +222,7 @@ struct ChatView: View {
         _ items: [ChatItem], counts: [(itemID: String, count: Int)], marks: FindMarks?, shown: Range<Int>
     ) -> some View {
         ChatTranscript(
-            items: items, shown: shown, sessionID: id, events: state?.events ?? [], onShowCommands: showCommands,
+            items: items, shown: shown, sessionID: id, events: state?.events ?? [],
             retry: retry(_:), editing: $editing, resend: canRewind ? resend(_:) : nil, openRows: $openRows,
             findMarks: rowMarks(counts, marks))
     }
@@ -309,7 +277,7 @@ struct ChatView: View {
         return VStack(alignment: .leading, spacing: Space.s) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 WorkLine(detail: "\(Self.elapsed(from: start, to: context.date)) · " + (run.status == .waitingForApproval ? "approval" : "\(tools) \(tools == 1 ? "tool" : "tools")") + thought) {
-                    if summary.commandCount > 0 { RunChip(summary: summary, isOpen: $workOpen, showCommands: showCommands) }
+                    if summary.commandCount > 0 { RunChip(summary: summary, isOpen: $workOpen) }
                 }
                 .lineLimit(1)
             }
@@ -414,7 +382,7 @@ struct ChatView: View {
         var hints: [(key: String, action: String)] = []
         if !isReadOnly { hints.append(("⌘↩", run == nil ? "send" : "steer")) }
         if run != nil { hints.append(("⌘.", "stop")) }
-        return hints + [("⌘⌥T", "terminal"), ("⌘K", "conversations")]
+        return hints + [("⌘K", "conversations")]
     }
 
     /// `⌘↩`: a prompt with the tray's images, or a steer while a run is active (the relay answers a prompt during a run
@@ -485,7 +453,6 @@ struct ChatTranscript: View {
     let sessionID: String
     /// The live events: a run's cards unfold from them.
     var events: [Event] = []
-    var onShowCommands: (@MainActor () -> Void)? = nil
     var retry: @MainActor (OutgoingPrompt) -> Void = { _ in }
     /// The message open in the editor (#75); the rows after it are dimmed.
     var editing: Binding<ChatTimeline.Rewindable?> = .constant(nil)
@@ -588,7 +555,7 @@ struct ChatTranscript: View {
             SubagentRowView(name: name, toolCount: toolCount, duration: duration)
         case .marker(let id, let summary):
             VStack(alignment: .leading, spacing: Space.s) {
-                RunChip(summary: summary, isOpen: isExpanded(id), showCommands: onShowCommands)
+                RunChip(summary: summary, isOpen: isExpanded(id))
                 if expanded.contains(id) {
                     RunCards(entries: TerminalTranscript.entries(from: events).filter { "m-\($0.runID)" == id })
                 }
@@ -609,12 +576,12 @@ struct ChatTranscript: View {
             let summary = TerminalTranscript.summary(of: commands)
             VStack(alignment: .leading, spacing: Space.s) {
                 if steps.isEmpty {
-                    RunChip(summary: summary, isOpen: isExpanded(id + "-c"), showCommands: onShowCommands)
+                    RunChip(summary: summary, isOpen: isExpanded(id + "-c"))
                 } else {
                     ThinkingBlock(
                         steps: steps.map { ThinkingPanel.Step(thought: $0.thought, tool: $0.tool, detail: $0.detail) }, isOpen: isExpanded(id)
                     ) {
-                        if summary.commandCount > 0 { RunChip(summary: summary, isOpen: isExpanded(id + "-c"), showCommands: onShowCommands) }
+                        if summary.commandCount > 0 { RunChip(summary: summary, isOpen: isExpanded(id + "-c")) }
                     }
                 }
                 if expanded.contains(id + "-c") { RunCards(entries: commands) }
@@ -639,20 +606,16 @@ struct ChatTranscript: View {
     }
 }
 
-/// The chip of a run's commands; its context menu reaches the Commands section.
+/// The chip of a run's commands.
 private struct RunChip: View {
     let summary: RunSummary
     @Binding var isOpen: Bool
-    let showCommands: (@MainActor () -> Void)?
 
     var body: some View {
         CommandChip(
             commands: summary.commandCount, duration: String(format: "%.1f s", summary.totalDuration), failed: summary.failedCount,
             isOpen: $isOpen
         )
-        .contextMenu {
-            if let showCommands { Button("Show in Commands") { showCommands() } }
-        }
     }
 }
 
@@ -668,24 +631,16 @@ private struct RunCards: View {
     }
 }
 
-/// One call as an item card, here and in the Commands log.
-struct EntryRow: View {
+/// One call as an item card under its run's chip.
+private struct EntryRow: View {
     let entry: TerminalEntry
-    var oneLine = false
-    /// Some entry in the same list is from an earlier day: every time column takes the dated width.
-    var dated = false
-
-    /// The list holds a call from an earlier day, whose time carries the day.
-    static func dated(_ entries: [TerminalEntry]) -> Bool {
-        entries.contains { !Calendar.current.isDateInToday(Date(timeIntervalSince1970: Double($0.time) / 1000)) }
-    }
 
     var body: some View {
         TerminalEntryView(
             time: Self.time(entry.time), tool: entry.tool, detail: entry.cwd,
             command: entry.command ?? "…", output: output, exitCode: entry.exitCode, failed: entry.failed,
             isRunning: entry.isRunning, startedAt: Date(timeIntervalSince1970: Double(entry.time) / 1000),
-            duration: entry.duration, oneLine: oneLine, timeWidth: dated ? Size.toolRow.timeDated : nil)
+            duration: entry.duration)
     }
 
     /// The running entry says why it has no output yet, as in the draft.

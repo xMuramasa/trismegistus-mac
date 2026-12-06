@@ -84,7 +84,7 @@ final class WindowA3Tests: XCTestCase {
         KindChip(id: "cron", title: "Cron", symbol: Symbol.clock, count: 6),
         KindChip(id: "all", title: "All", symbol: Symbol.kindAll, count: 31),
     ]
-    static let badges: [WindowSection: PanelBadge] = [.chat: .mark(.approval), .github: .count(11), .jobs: .mark(.failed)]
+    static let badges: [WindowSection: PanelBadge] = [.chat: .mark(.approval), .github: .count(11)]
     static let linked = DeviceStatus(name: "macbook", state: .linked, detail: "hermes.lab.x-muramasa.dev")
 
     struct Panel: View {
@@ -200,7 +200,7 @@ final class WindowA3Tests: XCTestCase {
             Text(verbatim: "Trismegistus · run_7f3a2c · seq 214 · 38 ms · started 13:52")
         } trailing: {
             Text(verbatim: "350K / 1M · 35%").typeRole(.caption).monospacedDigit().foregroundStyle(Ink.text.secondary)
-            WindowTools(section: .chat, terminalOpen: false) {}
+            WindowTools()
             IconCell(symbol: Symbol.ellipsis)
         }
     }
@@ -271,18 +271,6 @@ final class WindowA3Tests: XCTestCase {
                 SidebarRow(title: "trismegistus-mac#68", meta: "run_68 · opus · 34 min", isSelected: true) { _ in StatusChip("success", kind: .ok) }.sidebarRow()
                 SidebarRow(title: "trismegistus-mac#67", meta: "run_67 · opus · 21 min", isSelected: false) { _ in StatusChip("success", kind: .ok) }.sidebarRow()
             }
-        case .jobs:
-            ListColumn(title: "Jobs // 5") { EmptyView() } rows: {
-                SectionHead(title: "Scheduled", count: 5).sidebarRow()
-                SidebarRow(title: "Morning news digest", meta: "daily 07:00 · next 9 h · ok 15 h", isSelected: true) { _ in StatusChip("ok", kind: .ok) }.sidebarRow()
-                SidebarRow(title: "Homelab backup check", meta: "daily 03:00 · next 13 h · failed 10 h", isSelected: false) { _ in StatusChip("failed", kind: .err) }.sidebarRow()
-            }
-        case .commands:
-            ListColumn(title: "Commands // 9") { EmptyView() } rows: {
-                SectionHead(title: "By conversation", count: 2).sidebarRow()
-                SidebarRow(title: "All conversations", meta: "9 calls", isSelected: true).sidebarRow()
-                SidebarRow(title: "Trismegistus window", meta: "6 calls", isSelected: false).sidebarRow()
-            }
         }
     }
 
@@ -293,7 +281,7 @@ final class WindowA3Tests: XCTestCase {
             Text(verbatim: subtitle)
         } trailing: {
             actions()
-            WindowTools(section: .github, terminalOpen: false) {}
+            WindowTools()
         }
     }
 
@@ -339,29 +327,6 @@ final class WindowA3Tests: XCTestCase {
                     }
                 }
                 .frame(maxWidth: Size.runColumn).padding(Space.l)
-            case .jobs:
-                header("Morning news digest", "daily 07:00 · next 9 h") {
-                    JobActions(isPaused: false, isBusy: false, onPause: {}, onRun: {}, onEdit: {})
-                }
-                VStack(spacing: Space.l) {
-                    JobReadout(cadence: "daily 07:00", cron: "0 7 * * *", nextRuns: ["11 Nov 07:00", "12 Nov 07:00", "13 Nov 07:00"],
-                               noRuns: "", last: .init(failed: false, time: "10 Nov 07:00", ago: "15 h ago"))
-                    JobPromptPanel { Text("Read the feeds and write the digest.").typeRole(.body) }
-                }
-                .frame(maxWidth: Size.jobColumn).padding(Space.l)
-            case .commands:
-                header("All conversations", "9 calls · 1 failed") {
-                    FilterChip(title: "One line", symbol: "text.justify", isOn: true) {}
-                    FilterChip(title: "Failed", symbol: "exclamationmark.triangle", isOn: false) {}
-                }
-                VStack(alignment: .leading, spacing: Space.m) {
-                    CommandGroupHead(title: "Trismegistus window", calls: 6, failed: 1, isOpen: true, onOpen: {}, onFold: {})
-                    VStack(spacing: Space.xs) {
-                        TerminalEntryView(time: "13:42:10", tool: "terminal", command: "swift build", exitCode: 0, duration: 6.1, oneLine: true)
-                        TerminalEntryView(time: "13:42:18", tool: "terminal", command: "cua-driver status", exitCode: 127, duration: 0.1, oneLine: true)
-                    }
-                }
-                .padding(Space.l)
             }
             Spacer(minLength: 0)
         }
@@ -626,8 +591,7 @@ final class WindowA3Tests: XCTestCase {
     /// Each section's list and detail in the window, its row lit in the panel.
     func testSectionsInTheA3Skin() throws {
         let detail = CGRect(x: Self.detailX + 1, y: Size.sidebarHead + 4, width: 1560 - Self.detailX - 2, height: 600)
-        for (name, section, check) in [("github", WindowSection.github, false), ("github-check", .github, true), ("agents", .agents, false),
-                                       ("jobs", .jobs, false), ("commands", .commands, false)] {
+        for (name, section, check) in [("github", WindowSection.github, false), ("github-check", .github, true), ("agents", .agents, false)] {
             let shot = try shot("Section-\(name)", width: 1560, height: 1122) { Window(section: section, check: check) }
             let top = Self.rowTop(section: section)
             XCTAssertEqual(try XCTUnwrap(shot.first(Ink.selection, x: Space.s + Space.s + 1.5, ys: stride(from: CGFloat(60), to: 800, by: 0.5))),
@@ -647,12 +611,6 @@ final class WindowA3Tests: XCTestCase {
                     stride(from: Self.detailX + 40, to: Self.detailX + 400, by: 8).allSatisfy { shot.isColor($0, y, Ink.selection, tolerance: 0.08) }
                 }
                 XCTAssertNotNil(line, "the check panel's top line")
-            case "jobs":
-                XCTAssertTrue(shot.contains(Ink.selection, in: CGRect(x: Self.detailX + 300, y: 8, width: 1560 - Self.detailX - 300, height: 36)), "Run now is the yellow")
-            case "commands":
-                let edge = CGRect(x: Self.detailX + Space.l + 0.5, y: Size.sidebarHead, width: 2, height: 300)
-                XCTAssertTrue(shot.contains(Ink.status.ok, in: edge), "a green edge on exit 0")
-                XCTAssertTrue(shot.contains(Ink.status.error, in: edge), "a red edge on a failed call")
             default: break
             }
         }

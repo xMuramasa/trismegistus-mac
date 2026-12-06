@@ -100,7 +100,7 @@ struct GitHubIssueView: View {
                 case .none: EmptyView()
                 }
             }
-            DetailTools(section: .github)
+            DetailTools()
         }
     }
 

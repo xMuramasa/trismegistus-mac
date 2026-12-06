@@ -20,10 +20,10 @@ macOS 26. What it does and why: [SPEC.md](SPEC.md).
 ## Highlights
 
 - **Menu bar and window.** The menu bar glyph shows the connection and pending approvals; the popover lists sessions
-  and opens a chat; the window has sections for Chats (app, Telegram, terminal, one-shot and cron runs), GitHub,
-  Agents, Jobs and Commands, with a terminal drawer under the chat.
-- **Live runs.** Tool progress as it happens, steer or stop a turn, retry or edit a prompt, thinking and effort
-  controls, and a log of every command a run executed.
+  and opens a chat; the window has sections for Chats (app, Telegram, terminal, one-shot and cron runs), GitHub and
+  Agents. It complements Hermes Desktop, which has the terminal, scheduled jobs, model and effort controls.
+- **Live runs.** Tool progress as it happens, steer or stop a turn, retry or edit a prompt, each turn's thinking, and
+  the commands a run executed under its chip.
 - **Approvals and alerts.** Once, This session or Deny from the banner or a notification. Runs that finish or fail
   while you look elsewhere mark their conversation and play a sound, through macOS notifications so Focus applies.
 - **GitHub and agents.** The project board and issues, a needs-check inbox for work waiting on review, and background

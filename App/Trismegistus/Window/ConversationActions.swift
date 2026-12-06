@@ -11,8 +11,6 @@ final class ConversationActions {
     var renameText = ""
     var tagging: String?
     var deleting: SessionInfo?
-    /// The conversation the handoff sheet is open for.
-    var handingOff: SessionInfo?
     /// One line; cleared by the next action.
     var error: String?
 
@@ -74,9 +72,6 @@ struct ConversationMenuItems: View {
         if capabilities.canTag {
             Button("Tags", systemImage: "tag") { actions.tagging = actions.tagging == info.id ? nil : info.id }
         }
-        if capabilities.canHandOff {
-            Button("Hand off", systemImage: Symbol.handoff) { actions.handingOff = info }
-        }
         if capabilities.canDelete && !headerOnly {
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { actions.deleting = info }
@@ -110,7 +105,7 @@ struct ConversationMenuButton: View {
 }
 
 extension View {
-    /// Asks before deleting, naming the conversation and every part of its thread; presents the handoff sheet.
+    /// Asks before deleting, naming the conversation and every part of its thread.
     func confirmsDelete(_ actions: ConversationActions, store: SessionStore?) -> some View {
         alert("Delete conversation?", isPresented: Binding(get: { actions.deleting != nil }, set: { if !$0 { actions.deleting = nil } }),
               presenting: actions.deleting) { info in
@@ -119,7 +114,6 @@ extension View {
         } message: { info in
             Text(Self.deleteMessage(info, store: store))
         }
-        .handoffSheet(Binding(get: { actions.handingOff }, set: { actions.handingOff = $0 }))
     }
 
     @MainActor private static func deleteMessage(_ info: SessionInfo, store: SessionStore?) -> String {

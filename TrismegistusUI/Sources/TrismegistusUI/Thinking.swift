@@ -1,6 +1,6 @@
 import SwiftUI
 
-// #74, design 16 (`design/opendesign/16-qol/`): an answer's thinking (16a) and the effort pill (16d).
+// #74, design 16 (`design/opendesign/16-qol/`): an answer's thinking (16a).
 
 /// `∴ THINKING · 4 STEPS ⌄` in an answer's chip row, before the commands chip, in its style (`.chip`); framed in ink
 /// while its panel is open. `∴` (U+2234) is the system font's: Inter has none.
@@ -151,110 +151,5 @@ public struct ThinkingBlock<Trailing: View>: View {
             }
             if isOpen { ThinkingPanel(steps: steps) }
         }
-    }
-}
-
-/// The header's dropdown pills (`.pill`): the model's and the effort's (`∴ High`). Control height, pill corners, white
-/// with a rule hairline (on steel: clear with a light outline). `placeholder` (`∴ Default`, nothing chosen) is secondary.
-public struct PillLabel: View {
-    let text: String
-    let glyph: String?
-    let placeholder: Bool
-    @Environment(\.onSteel) private var onSteel
-
-    public init(_ text: String, glyph: String? = nil, placeholder: Bool = false) {
-        self.text = text
-        self.glyph = glyph
-        self.placeholder = placeholder
-    }
-
-    public var body: some View {
-        HStack(spacing: Space.xs) {
-            if let glyph { Text(verbatim: glyph).font(.system(size: Icon.therefore, weight: .semibold)).accessibilityHidden(true) }
-            if !text.isEmpty {
-                Text(verbatim: text).typeRole(.callout).lineLimit(1)
-                    .foregroundStyle(placeholder ? (onSteel ? Ink.text.onDark.opacity(Opacity.secondaryOnDark) : Ink.text.secondary) : (onSteel ? Ink.text.onDark : Ink.text.primary))
-            }
-            Image(systemName: Symbol.chevronDown).font(.system(size: Icon.xs, weight: .semibold))
-        }
-        .foregroundStyle(onSteel ? Ink.text.onDark : Ink.text.primary)
-        .padding(.leading, Space.m).padding(.trailing, Space.s).frame(height: Size.control)
-        .rounded(Radius.pill, fill: onSteel ? .clear : Ink.surface.raised, edge: onSteel ? Ink.line.outlineOnDark : Ink.line.rule)
-        .contentShape(Rectangle())
-    }
-}
-
-/// The conversation header's narrow-window rule (#74): the title keeps `Size.thinking.titleMin`. First the context meter
-/// shows only its percentage (stage 1), then the model pill drops its `claude-` (stage 2), then the effort pill shows only
-/// its glyph, the level in its tooltip and menu (stage 3, Hermes' call at review: at the 1180 pt window stage 2 left the
-/// title ~22 pt). Nothing hides; past stage 3 the title takes what is left (~85 pt at 1180). Fed the header's width and the trailing part's at the current stage, it steps one stage at a time and
-/// remembers each stage's width to step back when the window widens.
-public struct HeaderFit: Sendable, Equatable {
-    public private(set) var stage = 0
-    private var widths: [Int: CGFloat] = [:]
-
-    public init() {}
-
-    public var meterCompact: Bool { stage >= 1 }
-    public var modelShort: Bool { stage >= 2 }
-    public var effortShort: Bool { stage >= 3 }
-
-    /// What the header spends besides its title and trailing part: its insets, the avatar and the gaps after both.
-    public static let chrome = Space.xxl + Size.avatar.header + 2 * Space.m + Space.l
-
-    public static func titleRoom(width: CGFloat, trailing: CGFloat) -> CGFloat { width - chrome - trailing }
-
-    public mutating func fit(width: CGFloat, trailing: CGFloat) {
-        widths[stage] = trailing
-        if Self.titleRoom(width: width, trailing: trailing) < Size.thinking.titleMin {
-            if stage < 3 { stage += 1 }
-        } else if stage > 0, let wider = widths[stage - 1], Self.titleRoom(width: width, trailing: wider) >= Size.thinking.titleMin {
-            stage -= 1
-        }
-    }
-
-    /// The model's label at this stage: without `claude-` at stage 2.
-    public func model(_ label: String) -> String {
-        modelShort && label.hasPrefix("claude-") ? String(label.dropFirst("claude-".count)) : label
-    }
-}
-
-/// `DetailHeader` with the narrow-window rule: `trailing` gets the fit to apply and is measured with it.
-public struct FittedHeader<Mark: View, Title: View, Subtitle: View, Trailing: View>: View {
-    let mark: Mark
-    let title: Title
-    let subtitle: Subtitle
-    let trailing: (HeaderFit) -> Trailing
-    @State private var fit = HeaderFit()
-    @State private var width: CGFloat = 0
-    @State private var trailingWidth: CGFloat = 0
-
-    public init(
-        @ViewBuilder mark: () -> Mark, @ViewBuilder title: () -> Title, @ViewBuilder subtitle: () -> Subtitle,
-        @ViewBuilder trailing: @escaping (HeaderFit) -> Trailing
-    ) {
-        self.mark = mark()
-        self.title = title()
-        self.subtitle = subtitle()
-        self.trailing = trailing
-    }
-
-    public var body: some View {
-        DetailHeader { mark } title: { title } subtitle: { subtitle } trailing: {
-            HStack(spacing: Space.s) { trailing(fit) }
-                // The stage is in the reading so a stage that changes nothing still reports, and the next one is tried.
-                .onGeometryChange(for: [CGFloat].self) { [stage = fit.stage] in [$0.size.width, CGFloat(stage)] } action: {
-                    trailingWidth = $0[0]
-                    refit()
-                }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-            width = $0
-            refit()
-        }
-    }
-
-    private func refit() {
-        if width > 0, trailingWidth > 0 { fit.fit(width: width, trailing: trailingWidth) }
     }
 }

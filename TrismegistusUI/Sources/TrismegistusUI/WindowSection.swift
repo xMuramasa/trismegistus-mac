@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The main window's sections (#41), in the section panel's order, top to bottom: ⌘1…⌘5.
+/// The main window's sections (#41), in the section panel's order, top to bottom: ⌘1…⌘3.
 public enum WindowSection: String, CaseIterable, Identifiable, Sendable {
-    case chat, github, agents, jobs, commands
+    case chat, github, agents
 
     public var id: Self { self }
 
@@ -11,8 +11,6 @@ public enum WindowSection: String, CaseIterable, Identifiable, Sendable {
         case .chat: "Chat"
         case .github: "GitHub"
         case .agents: "Agents"
-        case .jobs: "Jobs"
-        case .commands: "Commands"
         }
     }
 
@@ -22,8 +20,6 @@ public enum WindowSection: String, CaseIterable, Identifiable, Sendable {
         case .chat: "bubble.left"
         case .github: "checklist"
         case .agents: "cpu"
-        case .jobs: Symbol.cron
-        case .commands: Symbol.terminal
         }
     }
 

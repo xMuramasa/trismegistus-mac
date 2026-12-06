@@ -23,12 +23,12 @@ import Testing
         #expect(readOnly.code == .readOnly && readOnly.message == "read-only here")
     }
 
-    @Test func viewerWritesReadTheSameForJobsAndAgents() async {
+    @Test func viewerWritesReadTheSameForSessionsAndAgents() async {
         let (api, _) = rest { _ in (403, #"{"error":{"code":"forbidden","message":"x"}}"#) }
-        let job = await #expect(throws: RelayAPIError.self) { try await api.deleteJob("0000000000a1") }
+        let session = await #expect(throws: RelayAPIError.self) { _ = try await api.renameSession("a1", title: "x") }
         let agent = await #expect(throws: AgentsError.self) { try await api.stopAgent("proc_a1") }
         let github = await #expect(throws: GitHubError.self) { _ = try await api.githubComment(repo: "xMuramasa/m", number: 1, body: "x") }
-        #expect(job?.message == DeviceRole.viewerNotice)
+        #expect(session?.message == DeviceRole.viewerNotice)
         #expect(AgentsError.describe(agent!) == DeviceRole.viewerNotice)
         // GitHub keeps the relay's text: its `forbidden` also covers another owner's repo or a token scope, for managers.
         #expect(GitHubError.describe(github!) == "x")
@@ -63,30 +63,26 @@ import Testing
         #expect(none.role == nil && !none.canManage)
     }
 
-    @Test func oneMeForAllThreeBoards() async {
+    @Test func oneMeForTheBoards() async {
         let role = Watched("viewer")
         let (api, http) = rest { r in
             switch r.url!.path {
             case "/api/me": (200, #"{"device":"mac","role":"\#(role.current)"}"#)
-            case "/api/jobs": (200, #"{"jobs":[]}"#)
             default: (200, #"{"agents":[]}"#)
             }
         }
         let device = DeviceProfile(rest: api)
-        let jobs = JobBoard(rest: api, device: device)
         let agents = AgentBoard(rest: api, device: device)
         await device.refresh() // the connect
-        await jobs.refresh()
         await agents.refresh()
-        await jobs.refresh()
         await agents.refresh()
         #expect(http.requests.current.filter { $0.url!.path == "/api/me" }.count == 1)
-        #expect(!jobs.canManage && !agents.canManage && jobs.role == .viewer)
+        #expect(!agents.canManage && device.role == .viewer)
 
         // `devices set-role` applies at the next refresh (the app coming to the foreground), for every board at once.
         role.mutate { $0 = "manager" }
         await device.refresh()
-        #expect(jobs.canManage && agents.canManage && jobs.role == .manager)
+        #expect(agents.canManage && device.role == .manager)
         #expect(http.requests.current.filter { $0.url!.path == "/api/me" }.count == 2)
     }
 }

@@ -36,6 +36,14 @@ public struct RelayAPIError: Error, Sendable, Equatable {
     static let unexpected = RelayAPIError(status: 0, code: .hermesError, message: "The relay sent an unexpected response.")
 }
 
+/// What the relay lets this device do (`GET /api/me`): a `viewer` only reads, a `manager` changes things.
+public enum DeviceRole: String, Sendable, Equatable {
+    case manager, viewer
+
+    /// What every write refused with 403 `forbidden` says.
+    public static let viewerNotice = "This device can only view: change its role on the relay (`devices set-role`)."
+}
+
 /// A Hermes session as the relay passes it through. Only id is required; the rest is whatever Hermes sent.
 public struct SessionInfo: Decodable, Sendable, Equatable, Identifiable {
     public var id: String
@@ -199,50 +207,6 @@ public struct RelayREST: Sendable {
         return try decode(Stored.self, try await call("PUT", try sessionPath(id) + "/tags", body: body)).tags
     }
 
-    /// Hermes' connected providers and models; nil from a relay that predates the endpoint (404).
-    public func models() async throws -> ModelCatalog? {
-        do {
-            return try decode(ModelCatalog.self, try await call("GET", "/api/models"))
-        } catch let error as RelayAPIError where error.status == 404 {
-            return nil
-        }
-    }
-
-    /// The sessions with a model of their own; the others use the catalog's `current`. 404 → none.
-    public func sessionModels() async throws -> [String: ModelChoice] {
-        struct Body: Decodable { var sessions: [String: ModelChoice] }
-        do {
-            return try decode(Body.self, try await call("GET", "/api/session-models")).sessions
-        } catch let error as RelayAPIError where error.status == 404 {
-            return [:]
-        }
-    }
-
-    /// Only `api_server` sessions (403 read_only otherwise); the pair must be in `models()` (400 bad_request). Applies
-    /// from the next run.
-    public func setModel(_ id: String, _ choice: ModelChoice) async throws -> ModelChoice {
-        let body: [String: JSONValue] = ["provider": .string(choice.provider), "model": .string(choice.model)]
-        return try decode(ModelChoice.self, try await call("PUT", try sessionPath(id) + "/model", body: body))
-    }
-
-    /// The sessions with an effort of their own; the others use Hermes' default. Unknown values are skipped. 404 → none.
-    public func sessionEfforts() async throws -> [String: Effort] {
-        struct Body: Decodable { var sessions: [String: String?] }
-        do {
-            return try decode(Body.self, try await call("GET", "/api/session-efforts")).sessions
-                .compactMapValues { $0.flatMap(Effort.init(rawValue:)) }
-        } catch let error as RelayAPIError where error.status == 404 {
-            return [:]
-        }
-    }
-
-    /// Only `api_server` sessions (403 read_only otherwise); nil goes back to Hermes' default. Applies from the next run.
-    public func setEffort(_ id: String, _ effort: Effort?) async throws -> Effort? {
-        struct Body: Decodable { var effort: String? }
-        let body: [String: JSONValue] = ["effort": effort.map { .string($0.rawValue) } ?? .null]
-        return try decode(Body.self, try await call("PUT", try sessionPath(id) + "/effort", body: body)).effort.flatMap(Effort.init(rawValue:))
-    }
-
     /// Handoff links, newer id → the older id it continues. Ids deleted elsewhere may linger. 404 → none.
     public func links() async throws -> [String: String] {
         struct Body: Decodable { var continues: [String: String] }
@@ -319,48 +283,6 @@ public struct RelayREST: Sendable {
         // URLComponents leaves `+` as is, which a server reads as a space.
         return try await call("GET", try sessionPath(sessionID) + "/media?" + q.replacingOccurrences(of: "+", with: "%2B"), timeout: 60)
     }
-
-    /// Hermes' cron jobs, paused ones included. Every device.
-    public func jobs() async throws -> [Job] {
-        struct Body: Decodable { var jobs: Lossy<Job> }
-        return try decode(Body.self, try await call("GET", "/api/jobs")).jobs.items
-    }
-
-    /// The job's run sessions, newest first, at most 50. Every device.
-    public func jobRuns(_ id: String) async throws -> [JobRun] {
-        struct Body: Decodable { var runs: Lossy<JobRun> }
-        return try decode(Body.self, try await call("GET", try jobPath(id) + "/runs")).runs.items
-    }
-
-    /// Manager only (`forbidden` otherwise), as are the other writes. Hermes' refusals come back as `bad_request` or
-    /// `hermes_error` with its message.
-    public func createJob(_ body: [String: JSONValue]) async throws -> Job {
-        try decode(JobEnvelope.self, try await call("POST", "/api/jobs", body: body)).job
-    }
-
-    public func updateJob(_ id: String, _ body: [String: JSONValue]) async throws -> Job {
-        try decode(JobEnvelope.self, try await call("PATCH", try jobPath(id), body: body)).job
-    }
-
-    public func deleteJob(_ id: String) async throws {
-        _ = try await call("DELETE", try jobPath(id))
-    }
-
-    public enum JobAction: String, Sendable { case pause, resume, run }
-
-    public func jobAction(_ id: String, _ action: JobAction) async throws -> Job {
-        try decode(JobEnvelope.self, try await call("POST", try jobPath(id) + "/" + action.rawValue, body: [:])).job
-    }
-
-    /// Hermes' job ids: 12 lowercase hex characters (the relay answers not_found to anything else).
-    private func jobPath(_ id: String) throws -> String {
-        guard id.utf8.count == 12, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-            throw RelayAPIError(status: 0, code: .notFound, message: "Unknown job.")
-        }
-        return "/api/jobs/" + id
-    }
-
-    private struct JobEnvelope: Decodable { var job: Job }
 
     /// The device's name and role; `DeviceProfile` is the one caller. A relay that predates roles answers 404 (RelayAPIError).
     public func me() async throws -> DeviceInfo {
