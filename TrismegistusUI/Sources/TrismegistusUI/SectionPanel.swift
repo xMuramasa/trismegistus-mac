@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// What a section's row says at its right: a count (GitHub's Needs check, Agents' running) or a glyph-only tag
-/// (Chat's strongest state, Jobs' failed run).
-public enum PanelBadge: Equatable, Sendable {
-    case count(Int)
-    case mark(StickerState)
-}
-
 /// The paired device as the panel's bottom row shows it.
 public struct DeviceStatus: Equatable, Sendable {
     public let name: String
@@ -31,20 +24,15 @@ public struct DeviceStatus: Equatable, Sendable {
     }
 }
 
-/// The floating section panel (#69, design 13 #a3): translucent dark-panel grey stepping from 93 % to 86 %, a white
-/// hairline, `m` corners and the top-right one cut. At the top the window's buttons (AppKit draws them there) and the
-/// sidebar toggle, then `// TRISMEGISTUS ——— v0.9`; then a tree (Martin, 2026-11-10) of 36 pt rows: Chats with its kinds
-/// indented under it along a guide line (a chevron folds them), then GitHub, Agents, Jobs and Commands. The deepest
-/// current row you can see is lit, with a 3 pt yellow bar at its left edge: the current kind in Chat, Chats itself while
-/// folded, else the section. The device row at the bottom.
+/// The floating section panel (#69, design 13 #a3; #95 design 95b): translucent dark-panel grey stepping from 93 % to
+/// 86 %, a white hairline, `m` corners and the top-right one cut. At the top the window's buttons (AppKit draws them
+/// there) and the sidebar toggle, then `// TRISMEGISTUS ——— v0.9`; then one 36 pt row per section (Review, GitHub,
+/// Agents) with its count and its shortcut at the right. The current row is lit, with a 3 pt yellow bar at its left
+/// edge. The device row at the bottom.
 public struct SectionPanel<DeviceMenu: View>: View {
     @Binding var section: WindowSection
-    let badges: [WindowSection: PanelBadge]
-    let kinds: [KindChip]
-    /// The current kind's id; lit while Chat is the section.
-    let kind: String
-    let onKind: (String) -> Void
-    @Binding var chatsOpen: Bool
+    /// A section's count (Review's waiting items, GitHub's Needs check, Agents' running); none: no number.
+    let counts: [WindowSection: Int]
     let device: DeviceStatus
     /// `v0.9`, at the end of the label line.
     let version: String
@@ -52,16 +40,11 @@ public struct SectionPanel<DeviceMenu: View>: View {
     let deviceMenu: DeviceMenu
 
     public init(
-        section: Binding<WindowSection>, badges: [WindowSection: PanelBadge], kinds: [KindChip], kind: String,
-        onKind: @escaping (String) -> Void, chatsOpen: Binding<Bool>, device: DeviceStatus, version: String,
+        section: Binding<WindowSection>, counts: [WindowSection: Int], device: DeviceStatus, version: String,
         onToggle: @escaping () -> Void, @ViewBuilder deviceMenu: () -> DeviceMenu
     ) {
         self._section = section
-        self.badges = badges
-        self.kinds = kinds
-        self.kind = kind
-        self.onKind = onKind
-        self._chatsOpen = chatsOpen
+        self.counts = counts
         self.device = device
         self.version = version
         self.onToggle = onToggle
@@ -82,18 +65,7 @@ public struct SectionPanel<DeviceMenu: View>: View {
                 .padding(.bottom, Space.s)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
-                    chatsRow
-                    if chatsOpen {
-                        VStack(alignment: .leading, spacing: Space.xxs) { ForEach(kinds) { kindRow($0) } }
-                            // The tree's guide line, under Chats' icon.
-                            .overlay(alignment: .topLeading) {
-                                Rectangle().fill(Ink.line.panelGuide).frame(width: Stroke.hairline)
-                                    .padding(.leading, Space.m + Icon.panel / 2).padding(.bottom, Space.m)
-                                    .accessibilityHidden(true)
-                            }
-                            .padding(.bottom, Space.s)
-                    }
-                    ForEach(WindowSection.allCases.filter { $0 != .chat }) { row($0) }
+                    ForEach(WindowSection.allCases) { row($0) }
                 }
             }
             .scrollIndicators(.never)
@@ -114,65 +86,20 @@ public struct SectionPanel<DeviceMenu: View>: View {
         let current = entry == section
         return Button { section = entry } label: {
             PanelRow(symbol: entry.symbol, title: entry.title, isLit: current, isStrong: current) {
-                switch badges[entry] {
-                case .count(let n)?: Self.count(n, lit: current)
-                case .mark(let state)?: Sticker(state, isBadge: true)
-                case nil: EmptyView()
-                }
+                if let n = counts[entry] { Self.count(n, lit: current) }
+                // `.rc-key`: 11 pt regular, muted; contour on the current row.
+                Text(verbatim: entry.shortcut).typeRole(.caption).monospacedDigit()
+                    .foregroundStyle(current ? Ink.line.contour : Ink.text.muted)
             }
         }
         .buttonStyle(.plain)
         .help(entry.help)
-        .accessibilityLabel(entry.title + (badges[entry].map { ", " + Self.spoken($0) } ?? ""))
-        .accessibilityAddTraits(current ? .isSelected : [])
-    }
-
-    private func kindRow(_ chip: KindChip) -> some View {
-        let current = section == .chat && chip.id == kind
-        return Button { onKind(chip.id) } label: {
-            PanelRow(symbol: chip.symbol, title: chip.title, isLit: current, isStrong: current, indent: Self.childIndent) {
-                if let mark = chip.mark { Sticker(mark, isBadge: true) }
-                Self.count(chip.count, lit: current)
-            }
-        }
-        .buttonStyle(.plain)
-        .help(chip.described)
-        .accessibilityLabel(chip.spoken)
+        .accessibilityLabel(entry.title + (counts[entry].map { ", \($0)" } ?? ""))
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 
     private static func count(_ n: Int, lit: Bool) -> some View {
         Text(verbatim: "\(n)").typeRole(.callout).monospacedDigit().foregroundStyle(lit ? Ink.text.onPanel : Ink.text.onPanelQuiet)
-    }
-
-    /// A kind's icon sits under the Chats label: the row's icon column and its gap.
-    public static var childIndent: CGFloat { Icon.panel + Space.m }
-
-    /// Chats, the tree's parent (white, semibold): picks Chat (its current kind); the chevron beside it folds the kinds.
-    /// Chat's strongest state shows here only while folded (open, the kinds carry their own).
-    private var chatsRow: some View {
-        let inChat = section == .chat
-        let lit = inChat && !chatsOpen
-        return HStack(spacing: Space.xxs) {
-            Button { section = .chat } label: {
-                PanelRow(symbol: WindowSection.chat.symbol, title: "Chats", isLit: lit, isStrong: true) {
-                    if !chatsOpen, case .mark(let state)? = badges[.chat] { Sticker(state, isBadge: true) }
-                }
-            }
-            .buttonStyle(.plain)
-            .help(WindowSection.chat.help)
-            .accessibilityLabel("Chats" + (!chatsOpen ? badges[.chat].map { ", " + Self.spoken($0) } ?? "" : ""))
-            .accessibilityValue(chatsOpen ? "Open" : "Folded")
-            .accessibilityAddTraits(inChat ? .isSelected : [])
-            FoldButton(isOpen: chatsOpen) { withAnimation(Motion.panel) { chatsOpen.toggle() } }
-        }
-    }
-
-    static func spoken(_ badge: PanelBadge) -> String {
-        switch badge {
-        case .count(let n): "\(n)"
-        case .mark(let state): state.spoken
-        }
     }
 }
 
@@ -213,28 +140,6 @@ struct ChamferedPanel: Shape {
     }
 }
 
-/// The chevron that folds Chats' kinds (`.tfold`): a 30 pt square in contour grey, lit under the pointer.
-private struct FoldButton: View {
-    let isOpen: Bool
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: Symbol.chevronDown).font(.system(size: Icon.l, weight: .semibold))
-                .rotationEffect(.degrees(isOpen ? 0 : -90))
-                .foregroundStyle(Ink.text.onPanelQuiet)
-                .frame(width: Size.control, height: Size.control)
-                .background(hovered ? Ink.surface.panelHover : .clear, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .help(isOpen ? "Hide the kinds" : "Show the kinds")
-        .accessibilityLabel(isOpen ? "Hide the kinds" : "Show the kinds")
-    }
-}
-
 /// A 36 pt panel row: icon, label (Inter 13, on-steel; white and semibold when `isStrong`), then what it says at the
 /// right. `isLit` marks it current: a lighter row with a 3 pt yellow bar at its left edge. The pointer lights it faintly.
 private struct PanelRow<Trailing: View>: View {
@@ -242,8 +147,6 @@ private struct PanelRow<Trailing: View>: View {
     let title: String
     let isLit: Bool
     let isStrong: Bool
-    /// A child row's leading inset (the kinds under Chats); the light still spans the row.
-    var indent: CGFloat = 0
     @ViewBuilder let trailing: () -> Trailing
     @State private var hovered = false
 
@@ -255,7 +158,7 @@ private struct PanelRow<Trailing: View>: View {
             trailing()
         }
         .foregroundStyle(isStrong ? Ink.text.onPanel : Ink.text.onDark)
-        .padding(.leading, Space.m + indent).padding(.trailing, Space.m)
+        .padding(.leading, Space.m).padding(.trailing, Space.m)
         .frame(height: Size.sectionPanel.row)
         .background {
             RoundedRectangle(cornerRadius: Radius.control, style: .continuous)

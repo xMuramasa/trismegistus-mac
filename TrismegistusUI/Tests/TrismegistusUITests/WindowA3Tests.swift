@@ -76,24 +76,14 @@ final class WindowA3Tests: XCTestCase {
 
     // MARK: The design's content
 
-    static let kinds = [
-        KindChip(id: "app", title: "App", symbol: Symbol.kindApp, count: 10, mark: .approval),
-        KindChip(id: "telegram", title: "Telegram", symbol: Symbol.kindTelegram, count: 4),
-        KindChip(id: "terminal", title: "Terminal", symbol: Symbol.kindTerminal, count: 9),
-        KindChip(id: "oneshot", title: "One-shots", symbol: Symbol.kindOneShot, count: 2),
-        KindChip(id: "cron", title: "Cron", symbol: Symbol.clock, count: 6),
-        KindChip(id: "all", title: "All", symbol: Symbol.kindAll, count: 31),
-    ]
-    static let badges: [WindowSection: PanelBadge] = [.chat: .mark(.approval), .github: .count(11)]
+    static let counts: [WindowSection: Int] = [.review: 7, .github: 0, .agents: 0]
     static let linked = DeviceStatus(name: "macbook", state: .linked, detail: "hermes.lab.x-muramasa.dev")
 
     struct Panel: View {
-        var section = WindowSection.chat
-        var chatsOpen = true
+        var section = WindowSection.review
 
         var body: some View {
-            SectionPanel(section: .constant(section), badges: WindowA3Tests.badges, kinds: WindowA3Tests.kinds, kind: "app", onKind: { _ in },
-                         chatsOpen: .constant(chatsOpen), device: WindowA3Tests.linked, version: "v0.9", onToggle: {}) {
+            SectionPanel(section: .constant(section), counts: WindowA3Tests.counts, device: WindowA3Tests.linked, version: "v0.9", onToggle: {}) {
                 Button("Settings…") {}
                 Button("Unpair…") {}
             }
@@ -104,13 +94,22 @@ final class WindowA3Tests: XCTestCase {
     static let firstRow = Space.s + Space.s + Size.rowCompact + Space.s + Size.sectionPanel.label + Space.s
     static let rowPitch = Size.sectionPanel.row + Space.xxs
 
-    /// A row's top in the open tree: Chats, the six kinds (then the group's 8 pt), then the other sections.
-    static func rowTop(section: WindowSection?, kind: Int? = nil) -> CGFloat {
-        if let kind { return firstRow + rowPitch * CGFloat(1 + kind) }
-        guard let section, section != .chat else { return firstRow }
-        let others = WindowSection.allCases.filter { $0 != .chat }
-        return firstRow + rowPitch * CGFloat(1 + kinds.count) + Space.s + rowPitch * CGFloat(others.firstIndex(of: section)!)
+    /// A section row's top: Review, GitHub, Agents (#95, design 95b).
+    static func rowTop(section: WindowSection) -> CGFloat {
+        firstRow + rowPitch * CGFloat(WindowSection.allCases.firstIndex(of: section)!)
     }
+
+    /// Design 95b's Review list: one row per tag, newest first.
+    static let reviewRows: [ReviewRow] = [
+        ReviewRow(avatar: .source(.trismegistus), title: "V2", time: "09:20", line: "App · 401 messages · run in progress", mark: .state(.running)),
+        ReviewRow(avatar: .source(.telegram), title: "Homelab mega-thread", time: "09:02", line: "Telegram · 88 messages · approval waiting", mark: .state(.approval)),
+        ReviewRow(avatar: .agents, title: "trismegistus-mac#91 Remove the terminal drawer", time: "Sun", line: "run_trismegistus-mac-issue-91 · opus · 14 min",
+                  mark: .state(.done), isSelected: true),
+        ReviewRow(avatar: .agents, title: "hermes-relay#48 Remove the terminal route", time: "Sun", line: "run_hermes-relay-issue-48 · opus · 5 min", mark: .state(.failed)),
+        ReviewRow(avatar: .github, title: "Sections in the three-column layout", time: "Sat", line: "trismegistus-mac#68 · P1", mark: .wait(.check)),
+        ReviewRow(avatar: .github, title: "Window becomes the review console", time: "Sat", line: "trismegistus-mac#95 · P1", mark: .wait(.design)),
+        ReviewRow(avatar: .github, title: "Optional: router DHCP DNS to AdGuard", time: "26 Oct", line: "homelab#5 · P2", mark: .wait(.decision)),
+    ]
 
     /// A card in its cell at the list column's card width (520 less the list's 8 pt margins), on the list's ground.
     private static func card(_ row: SessionRowView, selected: Bool = false, hover: Bool = false) -> some View {
@@ -158,24 +157,6 @@ final class WindowA3Tests: XCTestCase {
         }
     }
 
-    /// Chat's list with the design's content (#72, `#a3-c2`), as `ConversationSidebar` puts it together: In progress
-    /// (approval first, then the run), Pinned, Conversations.
-    struct ChatList: View {
-        @State private var selection: String? = "swift"
-
-        private func row(_ id: String, _ build: (Bool) -> MissionCard) -> some View {
-            build(selection == id).missionCell(isSelected: selection == id).tag(id).sidebarRow()
-        }
-
-        var body: some View {
-            VStack(spacing: Space.s) {
-                ListHeader(title: "App // 10") { IconCell(symbol: Symbol.ellipsis) } trailing: { PlusButton("New conversation", isPrimary: false) {} }
-                EndfieldTextField("Filter", text: .constant(""), hint: "⌘K").padding(.horizontal, Space.l).padding(.bottom, Space.xs)
-                List(selection: $selection) { WindowA3Tests.chatRows(row) }.sidebarList()
-            }
-        }
-    }
-
     /// `#a3-c2`'s groups and cards, each card through `row` (its id and the card for a selection state).
     @ViewBuilder static func chatRows<Row: View>(_ row: (String, (Bool) -> MissionCard) -> Row) -> some View {
         InProgressHead().sidebarRow()
@@ -205,27 +186,9 @@ final class WindowA3Tests: XCTestCase {
         }
     }
 
-    static var composer: some View {
-        ComposerBlock(floating: true) {
-            RunLine("Run active", isActive: true, clock: "00:38", hints: [(key: "⌘↩", action: "steer"), (key: "⌘.", action: "stop")])
-        } input: {
-            HStack(alignment: .bottom, spacing: Space.s) {
-                Composer("Steer this run", text: .constant(""), maxLines: 10, chosenHeight: .constant(0), maxHeight: 200)
-                EndfieldButton("Steer", symbol: Symbol.steer, kind: .primary) {}
-            }
-        }
-    }
-
-    /// The chat as the window draws it (#71, a3), without the code block: the no-mono check runs over it.
-    static var chat: some View {
-        Transcript(code: false)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .environment(\.hairlineControls, true)
-    }
-
     /// The whole window with `section` current, as `MainWindow` puts it together.
     struct Window: View {
-        var section = WindowSection.chat
+        var section = WindowSection.review
         var check = false
         @State private var listWidth = Double(Size.listColumn.default)
 
@@ -235,15 +198,7 @@ final class WindowA3Tests: XCTestCase {
             } list: {
                 WindowA3Tests.list(section, check: check)
             } detail: {
-                if section == .chat {
-                    VStack(spacing: 0) {
-                        WindowA3Tests.detailHeader
-                        WindowA3Tests.chat
-                        WindowA3Tests.composer.environment(\.hairlineControls, true)
-                    }
-                } else {
-                    WindowA3Tests.detail(section, check: check).environment(\.hairlineControls, true)
-                }
+                WindowA3Tests.detail(section, check: check).environment(\.hairlineControls, true)
             }
             .background(EndfieldBackdrop())
             .endfieldPaper()
@@ -252,7 +207,11 @@ final class WindowA3Tests: XCTestCase {
 
     @ViewBuilder static func list(_ section: WindowSection, check: Bool) -> some View {
         switch section {
-        case .chat: ChatList()
+        case .review:
+            ListColumn(title: "Review // 7") { EmptyView() } rows: {
+                SectionHead(title: "Waiting on you", count: 7).sidebarRow()
+                ForEach(reviewRows.indices, id: \.self) { reviewRows[$0].sidebarRow() }
+            }
         case .github:
             ListColumn(title: check ? "Needs check // 11" : "GitHub // 14 open") {
                 Segmented {
@@ -288,7 +247,6 @@ final class WindowA3Tests: XCTestCase {
     @ViewBuilder static func detail(_ section: WindowSection, check: Bool) -> some View {
         VStack(spacing: 0) {
             switch section {
-            case .chat: EmptyView()
             case .github:
                 header("Window: the a3 skin for the three-column window", "xMuramasa/trismegistus-mac#69 · open · 1 h") {
                     TaskReading("0/7")
@@ -314,7 +272,7 @@ final class WindowA3Tests: XCTestCase {
                         .rounded(Radius.control, fill: Ink.surface.sectionCard, edge: Ink.line.rule)
                 }
                 .frame(maxWidth: Size.issueColumn).padding(Space.l)
-            case .agents:
+            case .review, .agents: // Review's selected row is a run: the agent detail
                 header("trismegistus-mac#68", "success · delegate · opus · finished 11:20 · 179 turns · 34 min") {
                     EndfieldButton("Open issue #68", symbol: "arrow.up.right") {}
                 }
@@ -357,9 +315,6 @@ final class WindowA3Tests: XCTestCase {
             XCTAssertTrue(shot.isColor(rule + 100, Size.sidebarHead + 2, Ink.titleRule[1], tolerance: 0.05), "\(width): the rule's yellow")
             XCTAssertTrue(shot.isColor(rule + 300, Size.sidebarHead + 2, Ink.titleRule[2], tolerance: 0.05), "\(width): the rule's green")
             XCTAssertTrue(shot.isColor(width - 3, Size.sidebarHead + 2, Ink.titleRule[2], tolerance: 0.05), "\(width): green to the edge")
-            // The composer floats as in #68.
-            XCTAssertFalse(shot.isColor(rule + 200, 1122 - 3, Ink.surface.raised), "\(width): the composer stops 8 pt above the bottom")
-            XCTAssertTrue(shot.isColor(rule + 200, 1122 - 20, Ink.surface.raised), "\(width): the composer block")
         }
     }
 
@@ -395,7 +350,9 @@ final class WindowA3Tests: XCTestCase {
     /// mono where it is.
     func testTheWindowUsesNoMonoOutsideCode() throws {
         TypeSpec.drawn = []
-        _ = try shot("Window-mono-check", width: 1560, height: 1122) { Window() }
+        // Review's detail is a run, whose tool rows are commands (code, in mono): GitHub's detail and Review's list instead.
+        _ = try shot("Window-mono-check", width: 1560, height: 1122) { Window(section: .github) }
+        _ = try shot("Window-mono-check", width: 520, height: 900) { WindowA3Tests.list(.review, check: false) }
         XCTAssertTrue(TypeSpec.drawn.contains(.ui))
         XCTAssertFalse(TypeSpec.drawn.contains(.mono), "a mono role in the window")
         TypeSpec.drawn = []
@@ -407,7 +364,7 @@ final class WindowA3Tests: XCTestCase {
     func testNoWeightAbove600() throws {
         TypeSpec.drawnWeights = []
         _ = try shot("Window-weight-check", width: 1560, height: 1122) { Window() }
-        for section in WindowSection.allCases where section != .chat {
+        for section in WindowSection.allCases {
             _ = try shot("Window-weight-check", width: 1560, height: 1122) { Window(section: section) }
         }
         _ = try shot("Window-weight-check", width: 1560, height: 1122) { Window(section: .github, check: true) }
@@ -420,12 +377,13 @@ final class WindowA3Tests: XCTestCase {
 
     // MARK: Section panel
 
-    /// The lit row (a 3 pt yellow bar at its left edge) on the deepest current row you can see; one per panel.
+    /// The lit row (a 3 pt yellow bar at its left edge) on the current section; one per panel. Each row ends in its
+    /// shortcut (#95, `.rc-key`): contour on the lit row, muted on the others.
     func testSectionPanel() throws {
         let barX = Space.s + Space.s + 1.5
         for section in WindowSection.allCases {
             let shot = try shot("Panel-\(section.rawValue)", width: 316, height: 900) { Panel(section: section).padding(Space.s) }
-            let top = section == .chat ? Self.rowTop(section: nil, kind: 0) : Self.rowTop(section: section)
+            let top = Self.rowTop(section: section)
             let bar = try XCTUnwrap(shot.first(Ink.selection, x: barX, ys: stride(from: CGFloat(60), to: 800, by: 0.5)), "\(section): no yellow bar")
             XCTAssertEqual(bar, top + Space.s, accuracy: 1.5, "\(section): the bar's row")
             XCTAssertTrue(shot.isColor(barX, top + Space.s + 18, Ink.selection, tolerance: 0.08), "\(section): a 20 pt bar")
@@ -433,23 +391,50 @@ final class WindowA3Tests: XCTestCase {
             // The lit row is lighter than an unlit one.
             let unlit = section == .github ? Self.rowTop(section: .agents) : Self.rowTop(section: .github)
             XCTAssertGreaterThan(shot.light(150, top + 18), shot.light(150, unlit + 18) + 0.02, "\(section): the lit row")
+            // The shortcut at the row's right end, after the count.
+            let key = CGRect(x: 316 - Space.s - Space.s - Space.m - 30, y: top + 10, width: 30, height: 16)
+            XCTAssertTrue(shot.contains(Ink.line.contour, in: key, tolerance: 0.08), "\(section): the lit row's key in contour")
+            let other = CGRect(x: key.minX, y: unlit + 10, width: key.width, height: key.height)
+            XCTAssertTrue(shot.contains(Ink.text.muted, in: other, tolerance: 0.08), "\(section): an unlit row's key in muted")
         }
-        // The kinds are children: App's icon starts one icon column further in than Chats'; the guide line runs under
-        // Chats' icon.
-        let open = try shot("Panel-tree", width: 316, height: 900) { Panel(section: .github).padding(Space.s) }
-        func icon(_ y: CGFloat) -> CGFloat? { stride(from: CGFloat(Space.s), to: 120, by: 0.5).first { open.light($0, y) > 0.75 } }
-        let chats = try XCTUnwrap(icon(Self.firstRow + 18)), app = try XCTUnwrap(icon(Self.rowTop(section: nil, kind: 0) + 18))
-        XCTAssertEqual(app - chats, SectionPanel<EmptyView>.childIndent, accuracy: 3, "the kinds are indented")
-        let gap = Self.rowTop(section: nil, kind: 1) - 1
-        XCTAssertGreaterThan(open.light(Space.s + Space.s + Space.m + Icon.panel / 2 + 0.5, gap), open.light(100, gap) + 0.02, "the guide line")
-        // Folded: no kinds, Chats is lit (in Chat) and GitHub follows it; the cut corner.
-        let folded = try shot("Panel-folded", width: 316, height: 900) { Panel(chatsOpen: false).padding(Space.s) }
-        XCTAssertEqual(try XCTUnwrap(folded.first(Ink.selection, x: barX, ys: stride(from: CGFloat(60), to: 800, by: 0.5))), Self.firstRow + Space.s,
-                       accuracy: 1.5, "folded: Chats is lit")
-        XCTAssertNil(folded.first(Ink.selection, x: barX, ys: stride(from: Self.firstRow + Size.sectionPanel.row, to: 800, by: 0.5)), "folded: one bar")
-        XCTAssertGreaterThan(folded.light(Space.s + 300 - 3, Space.s + 3), 0.8, "the cut corner")
-        XCTAssertLessThan(folded.light(Space.s + 300 - 30, Space.s + 3), 0.4)
-        XCTAssertGreaterThan(folded.light(Space.s + 0.5, Space.s + 0.5), 0.8, "an m corner")
+        let panel = try shot("Panel-corners", width: 316, height: 900) { Panel().padding(Space.s) }
+        XCTAssertGreaterThan(panel.light(Space.s + 300 - 3, Space.s + 3), 0.8, "the cut corner")
+        XCTAssertLessThan(panel.light(Space.s + 300 - 30, Space.s + 3), 0.4)
+        XCTAssertGreaterThan(panel.light(Space.s + 0.5, Space.s + 0.5), 0.8, "an m corner")
+        XCTAssertEqual(WindowSection.allCases.map(\.shortcut), ["⌘1", "⌘2", "⌘3"])
+    }
+
+    /// Design 95b's Review list (#95): one row per tag, each a list card with its tag at the right of the second line in
+    /// the tag's colour (the waits blue with the eye), the selected one in the yellow frame; the empty state's words.
+    func testReviewList() throws {
+        // As `testCardsInEveryState`: a 50 pt cell, the selected one 62 with the card 8 pt down.
+        let selected = 2
+        let heights: [CGFloat] = Self.reviewRows.indices.map { $0 == selected ? 62 : 50 }
+        let shot = try flat("Review", width: 520, height: heights.reduce(0, +), ground: Ink.surface.sidebarSolid) {
+            VStack(spacing: 0) {
+                ForEach(Self.reviewRows.indices, id: \.self) { i in
+                    Self.reviewRows[i].frame(width: 504).padding(.horizontal, Space.s)
+                }
+            }
+            .environment(\.onSidebar, true)
+        }
+        func top(_ i: Int) -> CGFloat { heights[..<i].reduce(0, +) + (heights[i] > 50 ? Space.s : Space.xxs) }
+        func tagBox(_ i: Int) -> CGRect { CGRect(x: 380, y: top(i) + 24, width: 132, height: 22) }
+        let colours: [(String, Color)] = [("RUN", Ink.selection), ("APPROVAL", Ink.marker), ("DONE", Ink.status.ok), ("FAILED", Ink.status.error),
+                                          ("CHECK", Ink.text.link), ("DESIGN", Ink.text.link), ("DECISION", Ink.text.link)]
+        for (i, (name, colour)) in colours.enumerated() {
+            XCTAssertTrue(shot.contains(colour, in: tagBox(i), tolerance: 0.1), "\(name)'s colour in its tag")
+        }
+        XCTAssertTrue(shot.contains(Ink.surface.darkPanel, in: tagBox(0)), "RUN's dark chip")
+        XCTAssertFalse(shot.contains(Ink.text.link, in: tagBox(1), tolerance: 0.1), "approval is not a wait")
+        XCTAssertTrue(shot.isColor(Space.s + 0.75, top(selected) + 23, Ink.selection, tolerance: 0.1), "the selected card's yellow frame")
+        // The GitHub and agents glyphs sit in the app's dark avatar.
+        XCTAssertTrue(shot.isColor(Space.s + Space.m + 2, top(4) + 14, Ink.avatar.app), "the GitHub avatar")
+        XCTAssertTrue(shot.isColor(Space.s + Space.m + 2, top(3) + 14, Ink.avatar.app), "the agents avatar")
+        XCTAssertEqual(fitting(Self.reviewRows[0].environment(\.onSidebar, true).frame(width: 504)).height, 50, "a 50 pt pitch")
+        XCTAssertEqual(Self.reviewRows[4].spoken, "Sections in the three-column layout, needs check, Sat, trismegistus-mac#68 · P1")
+        XCTAssertEqual(Self.reviewRows[1].spoken, "Homelab mega-thread, approval waiting, 09:02, Telegram · 88 messages · approval waiting")
+        _ = try flat("Review-empty", width: 900, height: 400) { ReviewEmpty() }
     }
 
     func testDeviceRowInItsThreeStates() throws {
@@ -558,6 +543,18 @@ final class WindowA3Tests: XCTestCase {
         }
         let widths = ["00:11", "00:88", "11:11", "59:00"].map { fitting(Sticker(.running, time: $0)).width }
         XCTAssertEqual(Set(widths).count, 1, "tabular figures: \(widths)")
+        // The waits (#95): a light chip, the blue bar and eye.
+        let waits = try flat("Tags-wait", width: 300, height: 80, ground: Ink.surface.raised) {
+            VStack(alignment: .leading, spacing: Space.xs) { ForEach(WaitState.allCases, id: \.self) { Sticker($0) } }.padding(Space.s)
+        }
+        for i in WaitState.allCases.indices {
+            let y = Space.s + CGFloat(i) * (Size.sticker.height + Space.xs)
+            XCTAssertTrue(waits.isColor(Space.s + 1, y + 9, Ink.text.link, tolerance: 0.1), "\(WaitState.allCases[i])'s blue bar")
+            XCTAssertTrue(waits.contains(Ink.text.link, in: CGRect(x: Space.s + 5, y: y + 4, width: 10, height: 10), tolerance: 0.15), "the eye")
+            XCTAssertTrue(waits.isColor(Space.s + 4, y + 2, Ink.surface.raised, tolerance: 0.03), "a light chip")
+            XCTAssertEqual(fitting(Sticker(WaitState.allCases[i])).height, Size.sticker.height)
+        }
+        XCTAssertEqual(WaitState.allCases.map(\.spoken), ["needs check", "needs design", "needs decision"])
     }
 
     func testLabelLine() throws {
@@ -591,7 +588,8 @@ final class WindowA3Tests: XCTestCase {
     /// Each section's list and detail in the window, its row lit in the panel.
     func testSectionsInTheA3Skin() throws {
         let detail = CGRect(x: Self.detailX + 1, y: Size.sidebarHead + 4, width: 1560 - Self.detailX - 2, height: 600)
-        for (name, section, check) in [("github", WindowSection.github, false), ("github-check", .github, true), ("agents", .agents, false)] {
+        for (name, section, check) in [("review", WindowSection.review, false), ("github", .github, false), ("github-check", .github, true),
+                                       ("agents", .agents, false)] {
             let shot = try shot("Section-\(name)", width: 1560, height: 1122) { Window(section: section, check: check) }
             let top = Self.rowTop(section: section)
             XCTAssertEqual(try XCTUnwrap(shot.first(Ink.selection, x: Space.s + Space.s + 1.5, ys: stride(from: CGFloat(60), to: 800, by: 0.5))),

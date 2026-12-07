@@ -2,7 +2,7 @@ import SwiftUI
 import TrismegistusKit
 import TrismegistusUI
 
-/// What one surface (the popover list, the window sidebar, the conversation header) is doing with its conversations:
+/// What the popover list is doing with its conversations:
 /// the rename in progress, the tag editor that is open, the delete waiting for a yes, and the last refusal as one
 /// line. The calls go through SessionStore, which updates at once and reverts when the relay refuses.
 @MainActor @Observable
@@ -40,6 +40,11 @@ final class ConversationActions {
         run(store) { try await $0.deleteThread(info.id) }
     }
 
+    /// The conversation in Hermes Desktop (#95).
+    func openInDesktop(_ info: SessionInfo) {
+        error = HermesDesktop.open(info.id) ? nil : HermesDesktop.notInstalled
+    }
+
     private func run(_ store: SessionStore?, _ call: @escaping @MainActor (SessionStore) async throws -> Void) {
         error = nil
         guard let store else { return }
@@ -51,17 +56,15 @@ final class ConversationActions {
 
 // MARK: Menu
 
-/// Pin/Unpin, Rename, Tags, Hand off and Delete, as the relay allows them for the conversation's source; the list
-/// header's `…` (#68) has Rename, Tags and Hand off only.
+/// Pin/Unpin, Rename, Tags and Delete, as the relay allows them for the conversation's source.
 struct ConversationMenuItems: View {
     let info: SessionInfo
     let actions: ConversationActions
     let store: SessionStore?
-    var headerOnly = false
 
     var body: some View {
         let capabilities = SessionCapabilities(info)
-        if capabilities.canPin && !headerOnly {
+        if capabilities.canPin {
             Button(info.isPinned ? "Unpin" : "Pin", systemImage: info.isPinned ? "pin.slash" : "pin") {
                 actions.togglePin(info, store: store)
             }
@@ -72,7 +75,7 @@ struct ConversationMenuItems: View {
         if capabilities.canTag {
             Button("Tags", systemImage: "tag") { actions.tagging = actions.tagging == info.id ? nil : info.id }
         }
-        if capabilities.canDelete && !headerOnly {
+        if capabilities.canDelete {
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { actions.deleting = info }
         }
@@ -134,9 +137,8 @@ extension View {
 // MARK: Rows
 
 /// The popover's `…` button on the tag line (under the pointer and on the selected row only; the sticker holds the
-/// title's line), right-click menu with the same items and the inline rename, laid over the popover's `SessionRowView`
-/// or the window's `MissionCard` (#72). A card in the window's list column has no `…` of its own: the list header's acts on the open conversation (#68). Tells the
-/// card when the pointer is on it.
+/// title's line), right-click menu with Open in Hermes Desktop (#95) over the same items, and the inline rename, laid
+/// over the popover's `SessionRowView`. Tells the row when the pointer is on it.
 private struct ConversationChrome: ViewModifier {
     let info: SessionInfo
     let isSelected: Bool
@@ -160,7 +162,11 @@ private struct ConversationChrome: ViewModifier {
                 if actions.renaming == info.id { RenameField(info: info, actions: actions, store: store) }
             }
             .onHover { isHovered = $0 }
-            .contextMenu { ConversationMenuItems(info: info, actions: actions, store: store) }
+            .contextMenu {
+                Button("Open in Hermes Desktop", systemImage: Symbol.openInDesktop) { actions.openInDesktop(info) }
+                Divider()
+                ConversationMenuItems(info: info, actions: actions, store: store)
+            }
     }
 }
 

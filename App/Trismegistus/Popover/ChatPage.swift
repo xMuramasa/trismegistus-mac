@@ -9,6 +9,8 @@ struct ChatPage: View {
     let onBack: @MainActor () -> Void
 
     @Environment(AppModel.self) private var model
+    /// Open in Hermes Desktop found no app for `hermes://`.
+    @State private var desktopMissing = false
 
     /// The thread's newest part, which ChatView shows and sends to.
     private var id: String { model.store?.threadTip(of: sessionID) ?? sessionID }
@@ -32,8 +34,17 @@ struct ChatPage: View {
                     Text(PopoverFormat.subtitle(id, info: info, store: model.store)).typeRole(.monoSmall).foregroundStyle(Ink.text.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                EndfieldButton("Open in Hermes Desktop", symbol: Symbol.openInDesktop, kind: .quiet, iconOnly: true) {
+                    desktopMissing = !HermesDesktop.open(id)
+                }
             }
             .padding(.horizontal, Space.l).padding(.vertical, Space.m)
+            if desktopMissing {
+                Notice(title: "Hermes Desktop", message: HermesDesktop.notInstalled, isError: true) {
+                    EndfieldButton("Dismiss", symbol: Symbol.close, kind: .quiet, iconOnly: true) { desktopMissing = false }
+                }
+                .padding(.horizontal, Space.l).padding(.bottom, Space.s)
+            }
             ChatView(sessionID: sessionID)
             KeyHintStrip(hints)
         }

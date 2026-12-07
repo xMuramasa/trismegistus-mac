@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-// #76, design 18 (`design/opendesign/18-search/`): message hits in the chat list (18a and its states) and find in the
-// open conversation (18c).
+// #76, design 18 (`design/opendesign/18-search/`): find in the open conversation (18c). The chat list's message hits
+// (18a) went with the window's Chat section (#95).
 
 public extension Symbol {
-    /// The search glyph: the In messages head and the find bar's field.
+    /// The search glyph: the find bar's field.
     static let search = "magnifyingglass"
 }
 
@@ -225,77 +225,6 @@ public struct FindBar: View {
         .padding(.horizontal, Space.s)
         .frame(height: Size.control)
         .rounded(Radius.control, fill: Ink.surface.raised, edge: focus.wrappedValue || forceFocused ? Ink.line.strong : Ink.line.rule)
-    }
-}
-
-/// The chat list's In messages head (#76, design 18a): the mission group head with the search glyph and a word count
-/// (`8 conversations`, `… conversations` while searching, `— conversations` while the helper is down).
-/// shortcut: `MissionGroupHead`'s layout copied (SidebarChrome.swift is outside #76's files); fold it into
-/// `MissionGroupHead` with a `detail` text when that file is next touched.
-public struct SearchGroupHead: View {
-    let detail: String
-    let isFirst: Bool
-
-    public init(detail: String, isFirst: Bool = false) {
-        self.detail = detail
-        self.isFirst = isFirst
-    }
-
-    public var body: some View {
-        let square = RoundedRectangle(cornerRadius: Radius.mark, style: .continuous)
-        HStack(spacing: Size.missionHead.gap) {
-            Image(systemName: Symbol.search).font(.system(size: Icon.l, weight: .semibold)).foregroundStyle(Ink.text.primary)
-                .frame(width: Size.missionHead.mark, height: Size.missionHead.mark)
-                .background(square.fill(Ink.selection))
-                .overlay(square.inset(by: -Stroke.hairline).strokeBorder(Ink.line.strong, lineWidth: Stroke.hairline))
-            Text("In messages").typeRole(.missionTitle).foregroundStyle(Ink.text.primary).lineLimit(1)
-            Text(verbatim: detail).typeRole(.callout).monospacedDigit().foregroundStyle(Ink.text.secondary).lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .frame(height: Size.missionHead.height)
-        .padding(.top, isFirst ? Size.missionHead.first : Size.missionHead.between - MissionCard.below)
-        .padding(.bottom, Size.missionHead.after - Size.statePill.rise)
-        .overlay(alignment: .bottomLeading) {
-            Rectangle().fill(Ink.line.contour).frame(height: Stroke.hairline)
-                .padding(.leading, Size.missionHead.mark + Size.missionHead.gap)
-        }
-        .padding(.horizontal, Space.m - Space.s)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("In messages, \(detail)")
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// A line under the In messages head (#76, the states in design 18): searching, one character, nothing says it, the
-/// newest 50, or the helper down (in ink) with the command that starts it.
-public struct SearchNote: View {
-    let text: String
-    let command: String?
-
-    public init(_ text: String, command: String? = nil) {
-        self.text = text
-        self.command = command
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Text(text).typeRole(.callout).foregroundStyle(command == nil ? Ink.text.secondary : Ink.text.primary)
-            if let command { Text(verbatim: command).typeRole(.mono).foregroundStyle(Ink.text.secondary).textSelection(.enabled) }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, Size.mission.inset + Space.m).padding(.trailing, Space.m)
-        .padding(.top, Space.xs).padding(.bottom, Space.s)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// While the list's filter searches inside messages: a small spinner where its ⌘K cap sits.
-public struct SearchSpinner: View {
-    public init() {}
-
-    public var body: some View {
-        ProgressView().controlSize(.mini).frame(width: Size.find.spinner, height: Size.find.spinner)
-            .accessibilityLabel("Searching messages")
     }
 }
 

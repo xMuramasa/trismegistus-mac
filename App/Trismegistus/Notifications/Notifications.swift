@@ -7,9 +7,6 @@ import UserNotifications
 /// Deny), and runs that end while the popover and the window are closed. AppModel calls start once, at launch.
 @MainActor @Observable
 final class Notifications: NSObject, UNUserNotificationCenterDelegate {
-    /// A notification was clicked: the session to show. The main window selects it and sets this back to nil.
-    var openRequest: String?
-
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let center = UNUserNotificationCenter.current()
@@ -130,9 +127,9 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
            (try? await model.approve(approval, choice: choice)) != nil {
             return
         }
-        // A click, or an answer that can't be sent (already resolved, not offered, not connected): show the chat.
-        openRequest = session
-        NSApp.activate()
+        // A click, or an answer that can't be sent (already resolved, not offered, not connected): the chat in the
+        // popover, never the window (#95).
+        if let model { PopoverChat.open(session, model: model) }
     }
 
     // MARK: UNUserNotificationCenterDelegate

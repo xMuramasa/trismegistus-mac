@@ -27,6 +27,8 @@ final class AppModel {
     private(set) var keychainError: String?
     /// The last session list refresh failed.
     private(set) var sessionsError: String?
+    /// A conversation to show in the popover (#95, `PopoverChat`): the popover opens its chat and sets this back to nil.
+    var popoverChat: String?
 
     var role: DeviceRole? { device?.role }
     var connection: RelayClient.ConnectionState { store?.connection ?? .disconnected }
@@ -133,13 +135,14 @@ final class AppModel {
         if store.unseen.mark(parts) != nil { store.unseen.viewed(parts) }
     }
 
-    /// The first conversations of the window's tab load their histories ahead, so picking one shows it at once rather
-    /// than after a fetch that can take seconds on a slow link (Martin, 2026-11-23).
+    /// The first conversations of the popover's tab load their histories ahead, in its order (pinned first), so picking
+    /// one shows it at once rather than after a fetch that can take seconds on a slow link (Martin, 2026-11-23).
     private func loadAhead(_ store: SessionStore) {
-        let listing = ConversationSidebar.listing(self)
+        let threads = SessionListing.threads(sessions, id: \.id, links: store.links)
         let stored = defaults.string(forKey: "chat.kind").flatMap(ConversationKind.init(rawValue:)) ?? .app
-        let kind = ConversationSidebar.summary(listing, store: store).resolving(stored)
-        let ids = (listing.inProgress + listing.pinned + listing.rest).filter { kind.includes($0.source) }.map(\.id)
+        let kind = ConversationKind.Summary(threads.map { (source: $0.source, attention: nil) }).resolving(stored)
+        let listing = SessionListing.pinnedApart(threads.filter { kind.includes($0.source) }, isPinned: \.isPinned)
+        let ids = (listing.pinned + listing.rest).map(\.id)
         loadingAhead?.cancel()
         loadingAhead = Task { await store.prefetch(ids) }
     }

@@ -28,7 +28,7 @@ struct SessionList: View {
                                                           isRunning: overview?.run != nil, unseen: model.store?.unseenMark(session.id)))
         })
     }
-    /// The window's tab (one choice for both).
+    /// The stored tab.
     private var kind: ConversationKind { summary.resolving(storedKind) }
     /// The tab's rows, pinned conversations first.
     private var listing: (pinned: [SessionInfo], rest: [SessionInfo]) {
@@ -172,4 +172,46 @@ struct SessionList: View {
     }
 
     private var newShortcut: KeyboardShortcut { KeyboardShortcut("n") }
+}
+
+/// The kind tabs over the list's `summary`; the choice is `@AppStorage("chat.kind")`.
+struct ChatKindTabs: View {
+    let summary: ConversationKind.Summary
+    @Binding var kind: ConversationKind
+
+    private static func chip(_ kind: ConversationKind, summary: ConversationKind.Summary) -> KindChip {
+        let entry = summary[kind]
+        return KindChip(id: kind.rawValue, title: kind.name, symbol: Self.symbol(kind), count: entry.count, mark: entry.attention.map(Self.mark))
+    }
+
+    private static func symbol(_ kind: ConversationKind) -> String {
+        switch kind {
+        case .app: Symbol.kindApp
+        case .telegram: Symbol.kindTelegram
+        case .terminal: Symbol.kindTerminal
+        case .oneShot: Symbol.kindOneShot
+        case .cron: Symbol.clock
+        case .all: Symbol.kindAll
+        case .other: Symbol.kindOther
+        }
+    }
+
+    static func mark(_ attention: ConversationKind.Attention) -> StickerState {
+        switch attention {
+        case .approval: .approval
+        case .running: .running
+        case .failed: .failed
+        case .done: .done
+        }
+    }
+
+    /// A run that ended unseen as its FAILED or DONE tag (#66).
+    static func sticker(_ mark: Unseen.Mark) -> StickerState { mark == .failed ? .failed : .done }
+
+    var body: some View {
+        KindTabs(tabs: ConversationKind.tabs.map { Self.chip($0, summary: summary) }, more: summary.more.map { Self.chip($0, summary: summary) }, moreMark: summary.moreAttention.map(Self.mark),
+                 selection: summary.resolving(kind).rawValue) { id in
+            if let picked = ConversationKind(rawValue: id) { kind = picked }
+        }
+    }
 }

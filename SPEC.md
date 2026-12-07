@@ -12,8 +12,9 @@ commands, session list. Martin's laptop is the target; nothing is distributed.
   only the protocol, so a native client per platform is the same pattern.
 - **Menu bar app** (`MenuBarExtra` with the window style), not a Dock app: a companion that shows progress and asks
   for approvals belongs in the menu bar. SwiftUI, macOS 26 only (Martin's machine), Swift 6 strict concurrency.
-  Plus a **main window** (decided 2026-10-31, #4) for long work: conversations | chat. The popover stays for
-  a glance and approvals and opens the window. Opening the app yourself (Finder, Spotlight, the Dock, or again while
+  Plus a **main window** (decided 2026-10-31, #4), since #95 the **review console**: what waits on Martin, GitHub
+  and Agents, with no chat (Hermes Desktop is the workbench, xMuramasa/hermetica#2). Chat lives only in the popover,
+  which opens the window and hands a chat to Hermes Desktop. Opening the app yourself (Finder, Spotlight, the Dock, or again while
   it runs) opens the window; a launch at login stays in the menu bar (`SMAppService` login items don't carry
   `keyAELaunchedAsLogInItem`, so a launch within a minute of Finder's, which starts with each login session, counts
   as one). Automatic termination is disabled, so macOS
@@ -44,8 +45,8 @@ commands, session list. Martin's laptop is the target; nothing is distributed.
 - **Notifications:** `UserNotifications` from the open socket (approval requested, run finished, run failed). No push
   service: the Mac holds its own connection. **Run alerts** (#66): only runs the relay sees (prompts from the Mac or
   the S21, Telegram chats continued in the app; not Telegram-direct, terminal or cron runs), from any device. A run that
-  finishes or fails while nobody looks at its conversation (open in the window's Chat or the popover's chat, the app
-  active or the popover key, that window on screen and not covered) marks it **done** or **failed** (`Unseen` in the
+  finishes or fails while nobody looks at its conversation (open in the popover's chat, the app active or the popover
+  key, on screen and not covered) marks it **done** or **failed** (`Unseen` in the
   Kit; failed outranks done and stays after a later success; a stopped run makes nothing) and plays its sound. Opening
   the conversation is the only way to clear a mark (no "Mark as read"); it clears every part of the thread. Marks are
   local to this Mac (UserDefaults `notifications.unseen`) and survive a restart: the app records `trackedUntil` every
@@ -98,7 +99,9 @@ TrismegistusKit/
     State/         SessionStore (@Observable): sessions, per-session event list, run status, pending approvals,
                    dedupe by (session_id, seq); the rules from trismegistus issues #10/#11 (replay_gap filter,
                    late history) implemented and tested here from day one
-    Search/        MessageSearch (the chat list's search inside messages, #76), FindSteps (⌘F's matches and stepping)
+    Search/        MessageSearch (the chat list's search inside messages, #76), FindSteps (⌘F's matches and stepping);
+                   no surface uses them since #95
+    Review/        ReviewList: what waits on Martin for the window's Review section (#95)
     Keychain/      TokenStore protocol + KeychainTokenStore + InMemoryTokenStore (tests)
     Handoff/       HandoffChain and the store's thread helpers: conversations linked by `/api/links` show as one
   Tests/TrismegistusKitTests/
@@ -120,7 +123,16 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
 - **Popover:** session list (name, source icon, read-only lock, last activity, RUN / APPROVAL stickers) → chat view:
   messages, foldable tool rows with duration and error flag, subagent rows, the answer rendered as Markdown, a working
   indicator, a composer; `⌘↩` sends. One run per session: a prompt during a run offers "send as steer". Header:
-  connection status, open window, settings. Empty and reconnecting states as drawn.
+  connection status, open window (tooltip and label "Open review console", #95), settings. Empty and reconnecting
+  states as drawn. **Open in Hermes Desktop** (#95, design 95d): an icon-only button in the chat page's header
+  (`arrow.up.forward.square`) and the first item of a conversation row's context menu open `hermes://open/<session id>`
+  (percent-encoded); Desktop opens that chat and continues it. When no app handles `hermes://` the popover says
+  `Hermes Desktop isn't installed` (a notice under the chat header; the list's error line for the menu item).
+  **Opening a chat from elsewhere** (#95, `PopoverChat`): Review's conversation rows, GitHub's Start conversation,
+  Agents' Open conversation and a clicked notification set `AppModel.popoverChat`, which the popover takes on open, and
+  click the menu bar item's button (found in AppKit's `NSStatusBarWindow`; `MenuBarExtra` has no API to open). If the
+  button isn't found the chat opens in Hermes Desktop; if Desktop isn't there either, it waits for the popover's next
+  open.
 - **Composer** (#47, popover and window): a multi-line plain-text editor (`NSTextView`). Return and ⇧↩ insert a
   newline, `⌘↩` sends or steers (the button's shortcut; with Send disabled it does nothing), Esc stays the popover's
   Back. Spell check on; smart quotes and dashes, text replacement and auto-correct off (prompts carry commands and
@@ -153,42 +165,51 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   `TrafficLights`), the sidebar toggle at its top-right; the link moved to the device row, Settings into the
   detail headers. The panel (#69) is translucent dark-panel grey (93 % at the top to 86 % at the
   bottom) with a faint white hairline, `m` corners and its top-right corner cut at 45°, no shadow; 300 pt, 8 pt in from
-  the window's top, left and bottom. Under the top row a `// TRISMEGISTUS ——— v0.9` label line, then a **tree** of 36 pt
-  rows (icon, label in Inter 13/500 on-steel, what it says at the right in contour grey; Martin, 2026-11-10): **Chats**
-  first (white, 600), with a chevron beside it that folds its children (`window.chatsOpen`), then the kinds indented
-  under it along a vertical hairline under its icon: App, Telegram, Terminal, One-shots, Cron, any other source by name
-  and All, with counts and a glyph-only tag of their strongest state; picking a kind elsewhere switches to Chat. Then
-  GitHub (Needs-check count) and Agents (running count). The deepest current row you can
-  see is **lit** (white at 10 %, white 600 text) with a 3 pt yellow bar at its left edge: the current kind while in Chat,
-  Chats itself while folded (it then shows Chat's strongest state), else the section. The window's ground under panel and
+  the window's top, left and bottom. Under the top row a `// TRISMEGISTUS ——— v0.9` label line, then one 36 pt row per
+  section (icon, label in Inter 13/500 on-steel; at the right its count and its shortcut, `.rc-key` 11 pt regular
+  muted, contour on the current row; #95, design 95b): **Review ⌘1** (the items waiting), **GitHub ⌘2** (Needs-check
+  count) and **Agents ⌘3** (running count). The Chats group and its kinds went in #95. The current row is **lit**
+  (white at 10 %, white 600 text) with a 3 pt yellow bar at its left edge. The window's ground under panel and
   list is the contour paper (`EndfieldBackdrop`). The **device row** at the bottom (28 pt avatar, `macbook` 13/600, a dot with `linked · <host>`, `connecting · …` or `offline · …`,
   and `…` with Settings and Unpair, which opens Settings' confirmation through `settings.confirmUnpair`). Hiding the
   panel (its toggle, View menu, ⌃⌘S) leaves list and detail; the list header then keeps room for the window's buttons
   and the toggle. The list column is lightly frosted (sunken at 42 %), 380–720 pt (520 by default, `window.listWidth`, dragged at its rule), and
   gives way to keep the detail 484 pt wide, so at a 1180 pt window it is 380. **Three sections** (#41, #57; Jobs and
-  Commands went in #92 and #93): Chat, GitHub, Agents, picked in the panel or with ⌘1…⌘3 (View menu; tooltips `Chat (⌘1)` …). Each section
-  has its own list (a header with the title centred, `// APP` in tracked caps then the count as the one large numeral,
+  Commands went in #92 and #93, Chat in #95): Review, GitHub, Agents, picked in the panel or with ⌘1…⌘3 (View menu;
+  tooltips `Review (⌘1)` …). The window opens on Review. Each section
+  has its own list (a header with the title centred, `// REVIEW` in tracked caps then the count as the one large numeral,
   28/500, and the section's actions at the right; a filter with its `⌘K` key cap, which ⌘K focuses; arrow keys move the
-  selection) and detail. Chat's header has `…` (Rename, Tags for the open conversation) at the left and the
-  yellow `+` at the right, which steps down to a thin-edged white button while the open conversation runs (Steer is the
-  yellow action then). Every detail starts with the frosted `DetailHeader` (52 pt: 28 pt avatar, title 14/600 and
+  selection) and detail. Every detail starts with the frosted `DetailHeader` (52 pt: 28 pt avatar, title 14/600 and
   subtitle 11 pt on the left; its readings and actions, then the Settings button, on the right; under it
   the 2 pt title rule, edge to edge: rule grey with an 8 pt dark-panel tick and, after a 4 pt gap, a 56 pt yellow
-  segment). Details: Chat the conversations (pin, rename, tags, delete, new)
-  and the conversation; GitHub the Work board by status (repo, priority and list-kind pickers, Done folded) and the
+  segment). Details: GitHub the Work board by status (repo, priority and list-kind pickers, Done folded) and the
   issue; Agents the runs and the agent's detail: the result on top, then the run's steps as tool rows. Each section keeps its own selection
-  (`window.section`, `window.selection.<section>`; Chat keeps `window.selectedSession`). Opening a conversation from
-  GitHub, Agents or a notification switches to Chat with it selected. The list column's ground is sunken
+  (`window.section`, `window.selection.<section>`; a stored section that no longer decodes falls back to Review).
+  Opening a conversation from GitHub (Start conversation) or Agents (Open conversation) opens it in the popover
+  (`PopoverChat`, above); so does a clicked notification. The list column's ground is sunken
   at 42 % (`surface.sidebar`) with ink text (`text.on-sidebar`, `text.on-sidebar-secondary`); every row there is a card
-  (below), Chat's a mission card (#72), the other sections' with their own content. The daily feed runs are ordinary read-only
-  cron conversations, listed like every other cron run (the news itself is read at news.lab.x-muramasa.dev).
+  (below), each section's with its own content.
+  **Review** (#95, design 95b, `design/opendesign/19-review-console/`): everything waiting on Martin in one list under
+  `// Waiting on you` with its count, newest first (`ReviewList` in the Kit, pure and tested); the list's title is
+  `// Review` with the big count and the filter, no tool row (a quiet refresh for the board and the agents). Rows are the
+  window's list card: avatar, title (semibold), time (`15:44` today, `Tue` this week, `6 d` before), the second line and
+  the state tag at the right. An item is: a **conversation** (one per thread) with an approval waiting (APPROVAL), a live
+  run (RUN) or a run that failed unseen (FAILED), with its source avatar and `<Kind> · <n> messages · <state words>`,
+  time its last activity (done-unseen ones need nothing and stay out); a **Work board item**, open, at Needs check
+  (CHECK), else labelled `needs-design` (DESIGN), else `needs-decision` (DECISION), one row each, the GitHub glyph and
+  `<repo>#<n> · <priority>`, time its `updated_at`; an **agent run** alive (RUN), failed (FAILED) or finished with
+  success while the board has its issue open (DONE; an issue the board doesn't know counts as closed), only the newest
+  run of an issue, the agents glyph and `<run id> · <model> · <duration>`, time its end (its start while alive). CHECK,
+  DESIGN and DECISION are the `wait` tags: the light chip with a blue bar and an eye. A selected issue shows the GitHub
+  issue view, a selected run the agent detail; a conversation row opens the chat in the popover and leaves the
+  selection and the detail as they were. Nothing waiting: `Nothing waiting on you` and one line of explanation in the
+  detail. The panel's Review count is the number of items.
   The GitHub issue (#59): the header with `done/total` of the body's task list, a readout row (Status and
   Priority menus for a manager, Tags, Agent, Close/Reopen), then body and comments through the Markdown renderer in a
   720 pt column with read-only task boxes. An issue in Needs check opens with Hermes' "look at" lines as a numbered
   tick list (ticks are a local aid, kept per issue while the app runs, never sent and never required) above Looks
   good / Not right; after either it folds to one line until the issue leaves Needs check.
-  **Chat kinds** (#48): in the window the panel's Chats group (above), and the list header names the kind
-  (`TELEGRAM // 4`). The popover keeps a row of bare icon tabs under its header: APP `macwindow`, TELEGRAM
+  **Chat kinds** (#48; in the popover only since #95): a row of bare icon tabs under its header: APP `macwindow`, TELEGRAM
   `paperplane`, TERMINAL `terminal`, MORE `ellipsis.circle` ▾, each with its count, the current one with an ink bar and
   a dot on the icon (magenta while an approval waits, green while a run goes). Tooltips carry the full name.
   The list shows the chosen kind only, by Hermes' `source`: **APP** `api_server` (the default), **TELEGRAM**
@@ -198,11 +219,8 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   there). ⌘K filters within the tab; when it finds nothing there but matches elsewhere a row `2 more in TELEGRAM ›`
   switches tab. A tab is marked by its conversations' strongest state (approval > running > failed > done, the last two unseen run
   ends, #66; MORE shows the strongest among its entries): in the popover a dot for approval and running, the cross or
-  check for failed and done. Opening a conversation
-  from a notification, GitHub or Agents switches to its kind's tab (All stays All), + New makes an app
-  conversation and switches to APP, and a tab switch keeps the open conversation in the detail until another is
-  picked. A Telegram chat continued in the app is an app conversation (APP, its Telegram part folded above). The
-  popover's list has the same tabs and follows the window's (one choice, `chat.kind`).
+  check for failed and done. + New makes an app conversation and switches to APP. A Telegram chat continued in the
+  app is an app conversation (APP, its Telegram part folded above). The choice is kept in `chat.kind`.
   The chat keeps messages and answers; each run shows one chip (`>_ 4 COMMANDS · 6.1 s · 1 failed`) that unfolds the run's cards in place (#58); Hermes' answers render lists, task lists and headings, and the input sits in one composer block with the run line above it.
   In the window the composer is a floating block (`xl`, a 1 pt rule edge, 8 pt in from the detail's sides and bottom; in the popover
   a band with a rule on top); messages and code blocks have `l` corners, the chip `m`. **No mono outside code blocks
@@ -286,36 +304,11 @@ scripts/             sync-protocol.sh, mac-build.sh (the SSH build loop, run fro
   thinking, so the store fetches the end of the history 1 s after the last `tool.completed` (one fetch at a time,
   the live timeline untouched); the chip comes when the run ends and the history reloads. The `∴` is the system font's
   (Inter has none). The effort pill, the model menu and the context meter went in #94 (Hermes Desktop has them).
-- **Search and find** (#76, design 18 `#a3-s1`, `#a3-s3`, `#a3-s-states` in `design/opendesign/18-search/`; relay
-  hermes-relay#34): the chat list's filter still filters titles at once; from 2 characters (trimmed), 300 ms after the
-  last keystroke, it also asks `GET /api/search?q=&limit=50` (Hermes' own message index through the agents helper: your
-  messages and Hermes' answers in every conversation Hermes keeps, any source; never tool calls). The newest request wins:
-  each keystroke cancels the search before it, and the relay's 409 `busy` for a superseded one is dropped (`MessageSearch`
-  in the Kit; the numbers are its constants). Under the title groups an **In messages** head (the mission group head with
-  the search glyph and `8 conversations`) leads one hit card per conversation, newest hit first, whatever kind the panel
-  has picked: the mission card 72 pt tall with the source's emblem, the title and pin, its newest matching line as a
-  two-line preview with the relay's marks light yellow (60 %) in ink, and that line's time (`15:44` today, `Tue` this
-  week, `6 d`) over `5 hits` at the right. States: a spinner replaces the filter's `⌘K` cap and `Searching messages…`
-  sits under `… conversations`; one character says `Type one more character to search inside messages.`; nothing found
-  `No message in any conversation says “zebra”.`; the helper down (503 `hermes_unavailable`) `Searching inside messages
-  needs the agents helper on optiplex.` with `systemctl --user start trismegistus-agents` under it; more than 50 `Showing
-  the newest 50 matches. Add a word to narrow it.` after the cards. A hit opens its conversation (switching the panel's
-  kind to its own, as the filter's elsewhere row does, from the relay's `session_source` when the list doesn't have it),
-  with the find bar on the query and the hit's message (`h-<message_id>`) as the current match. The window loads a
-  conversation's last 500 messages; for an older hit the store fetches the history from its start, 500 a page, up to the
-  first message loaded and puts it before them (`SessionStore.loadEarlier`; history reloads keep those), while the bar
-  says `Loading earlier messages…`.
-  **Find in the conversation:** ⌘F (Edit ▸ Find in Conversation, before the text system's Find items; disabled with no
-  conversation open in Chat) opens or focuses a 44 pt bar under the title rule: white at 88 % with a rule hairline, the
-  field (search glyph, the query, a clear button) up to 320 pt with an ink edge while focused, the count (`3 of 9`, `No
-  matches` in terminal red, `Loading earlier messages…`), previous and next (`Previous ⇧↩`, `Next ↩`) and `esc close` at
-  the right. It matches the loaded transcript only: your messages, Hermes' answers as drawn (code blocks too), and the
-  thinking panels that are open; case-insensitive, every word of the query as the relay's search reads it (a quoted
-  phrase is one word; a trailing `*` and AND, OR, NOT are dropped), a message counting only when it holds every word.
-  Every match is light yellow, the current one solid yellow with an ink underline, and the message holding it has a 3 pt
-  yellow left edge (a folded thought holding it unfolds). While the field has the focus ↩ steps on and ⇧↩ back, wrapping,
-  as the arrows do; the current match's message scrolls to the middle (`FindSteps` keeps the current match where it was
-  as the transcript or the query changes). Esc, the bar's close or another conversation closes it and clears the marks.
+  Since #95 the window has no chat, so the thinking chip, the run's commands chip and find (`ChatView`'s non-compact
+  paths) show nowhere; the popover's compact chat keeps its inline tool rows.
+- **Search and find** (#76, design 18 in `design/opendesign/18-search/`) went with the window's Chat section in #95:
+  Hermes Desktop's search covers every chat. `MessageSearch` stays in the Kit unused; `FindSteps` only in `ChatView`'s
+  non-compact path, which nothing shows now (the popover's chat is compact and never had find).
 - **Markdown:** prose with `AttributedString(markdown:)`; fenced code blocks are split out and drawn as views with a
   language label and a copy button.
 - **Images** (#43, #44, #45; relay trismegistus#25, #26): a message takes up to 4 images by drop onto the chat column, the

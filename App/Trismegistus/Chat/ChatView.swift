@@ -515,7 +515,7 @@ struct ChatTranscript: View {
                 }
             } else {
                 let target = offer == nil ? nil : ChatTimeline.rewindable(item)
-                UserMessage(text: text, label: label, sessionID: sessionID, images: images.map(MessageImage.chat), hovered: hovered == itemID) {
+                UserMessage(text: text, label: label, sessionID: sessionID, images: images.map(MessageImage.stored), hovered: hovered == itemID) {
                     if let target {
                         MessageActionButton("Edit and send again", symbol: Symbol.edit) { editing.wrappedValue = target }
                         // The run left no answer: Retry sits here.
@@ -592,7 +592,7 @@ struct ChatTranscript: View {
     /// An outbox image: its bytes, or a history image sent again by id (retry, edit), which has none.
     private static func image(_ upload: ImageUpload) -> MessageImage {
         guard upload.data.isEmpty, let id = upload.attachmentID else { return .upload(upload) }
-        return .chat(.attachment(AttachmentRef(id: id, mime: upload.mime, width: upload.width, height: upload.height)))
+        return .stored(.attachment(AttachmentRef(id: id, mime: upload.mime, width: upload.width, height: upload.height)))
     }
 
     private func isExpanded(_ id: String) -> Binding<Bool> {
@@ -794,7 +794,7 @@ private struct AnswerMessage: View {
                     case .table(let header, let rows, let alignments):
                         MarkdownTableView(header: header, rows: rows, alignments: alignments)
                     case .image(let path):
-                        MessageImages(sessionID: sessionID, images: [.chat(.media(path: path))])
+                        MessageImages(sessionID: sessionID, images: [.stored(.media(path: path))])
                     case .prose, .code:
                         EmptyView() // `parse` makes parts of these
                     }
