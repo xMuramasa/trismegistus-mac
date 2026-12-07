@@ -3,101 +3,10 @@ import XCTest
 
 @testable import TrismegistusUI
 
-/// Search (#76, design 18 in `design/opendesign/18-search/`): the hit cards (18a), the find bar and the marks in the
-/// transcript (18c), and the states sheet. Writes `A3-Search*.png` beside the other a3 snapshots.
+/// Search (#76, design 18 in `design/opendesign/18-search/`): the find bar and the marks in the transcript (18c). The
+/// hit cards (18a) and their states went with the window's Chat section (#95). Writes `A3-Search*.png` beside the other
+/// a3 snapshots.
 extension WindowA3Tests {
-    /// A card in its cell at the list column's width, as the list lays it.
-    private static func cell(_ card: MissionCard, selected: Bool = false) -> some View {
-        card.missionCell(isSelected: selected).frame(width: 504).padding(.horizontal, Space.s)
-    }
-
-    private static func hit(_ name: String, _ time: String, _ hits: Int, _ snippet: String, source: SessionSource = .trismegistus,
-                            pinned: Bool = false, selected: Bool = false) -> some View {
-        let marks = snippet.ranges(of: /(?i)android/).map { NSRange($0, in: snippet) }
-        return cell(MissionCard(name: name, source: source, activity: time, preview: snippet, isSelected: selected, isPinned: pinned,
-                                hits: hits, marks: marks), selected: selected)
-    }
-
-    /// 18a, the list column for `android`: the title match under Conversations, then In messages and its hit cards.
-    static var hitList: some View {
-        VStack(spacing: 0) {
-            MissionGroupHead(title: "Conversations", count: 1, symbol: Symbol.kindOther, isFirst: true).frame(width: 504).padding(.horizontal, Space.s)
-            cell(MissionCard(name: "Android app", source: .trismegistus, activity: "6 d", preview: "Phone check list for the S21: pairing, chat, approvals"))
-            SearchGroupHead(detail: "8 conversations").frame(width: 504).padding(.horizontal, Space.s)
-            hit("Workflow refiner", "15:44", 5, "…plus Docker images for Swift, Gradle/JDK and the Android build. Not installed: Rust, Elixir, Deno, Java, or any C compiler…")
-            hit("Swift app", "13:43", 11, "…trismegistus#28 (P1): push notifications to the Android app through ntfy. The Android app has its own items waiting for a…", pinned: true)
-            hit("Android app", "6 d", 9, "…a hidden phone the size of your S21 FE, using the Android 37 image Android Studio had already installed. Your own…", selected: true)
-            hit("Daily news", "7 d", 2, "…Google ships Android 17 QPR2 to Pixels; Samsung's One UI 9 beta adds…", source: .cron)
-        }
-    }
-
-    func testHitCards() throws {
-        let card = MissionCard(name: "a", source: .trismegistus, activity: "15:44", preview: "x", hits: 5)
-        XCTAssertEqual(fitting(card.frame(width: 500)).height, Size.mission.hitHeight, "a hit card is 72 pt")
-        XCTAssertEqual(card.hitCount, "5 hits")
-        XCTAssertEqual(MissionCard(name: "a", source: .cron, activity: "now", hits: 1).hitCount, "1 hit")
-        XCTAssertNil(MissionCard(name: "a", source: .cron, activity: "now").hitCount, "a list card has no count")
-        XCTAssertEqual(MissionCard(name: "Swift app", source: .trismegistus, activity: "13:43", preview: "the Android app", hits: 11).spoken,
-                       "Swift app, 13:43, 11 hits, the Android app")
-
-        let head = Size.missionHead.first + Size.missionHead.height + Size.missionHead.after - Size.statePill.rise
-        let pitch = Size.statePill.rise + Size.mission.height + MissionCard.below
-        let between = Size.missionHead.between - MissionCard.below + Size.missionHead.height + Size.missionHead.after - Size.statePill.rise
-        let hitPitch = Size.statePill.rise + Size.mission.hitHeight + MissionCard.below
-        XCTAssertEqual(fitting(SearchGroupHead(detail: "8 conversations").frame(width: 504)).height, between, "the mission head's room")
-        let shot = try shot("Search18a", width: 520, height: head + pitch + between + 4 * hitPitch + Space.s, ground: Ink.surface.sidebarSolid) { Self.hitList }
-        let firstHit = head + pitch + between + Size.statePill.rise
-
-        // In messages' yellow square with the search glyph, like the other heads.
-        let square = head + pitch + Size.missionHead.between - MissionCard.below + (Size.missionHead.height - Size.missionHead.mark) / 2
-        XCTAssertTrue(shot.isColor(Space.m + 1.5, square + 3, Ink.selection, tolerance: 0.06), "In messages' yellow square \(shot.rgb(Space.m + 1.5, square + 3))")
-
-        // The hit card: 72 pt, the query's words light yellow in the two-line preview, the time over the count at the right.
-        let left = Size.mission.inset, right = 520 - Size.mission.inset
-        XCTAssertTrue(shot.isColor(left + 2.25, firstHit + Size.mission.hitHeight - 4, Ink.line.contour, tolerance: 0.06), "the bar runs 72 pt")
-        XCTAssertFalse(shot.isColor(300, firstHit + Size.mission.hitHeight + 4, Ink.mission.card, tolerance: 0.005), "and stops there")
-        let preview = CGRect(x: left + Size.mission.column + Space.m, y: firstHit + 24, width: 380, height: 40)
-        XCTAssertTrue(contains(shot, in: preview) { $0[0] > 0.95 && $0[1] > 0.9 && (0.3...0.55).contains($0[2]) }, "a marked word, yellow at 60 %")
-        XCTAssertTrue(contains(shot, in: CGRect(x: preview.minX, y: firstHit + 42, width: 380, height: 16)) { $0[2] < 0.5 },
-                      "the preview's second line")
-        let side = CGRect(x: right - Size.mission.hitColumn, y: firstHit + 10, width: Size.mission.hitColumn - Size.mission.sideInset, height: 52)
-        XCTAssertTrue(shot.contains(Ink.text.secondary, in: side.insetBy(dx: 0, dy: 0), tolerance: 0.15), "the time and the count")
-        XCTAssertFalse(shot.contains(Ink.line.contour, in: CGRect(x: right - 24, y: firstHit + 56, width: 14, height: 10), tolerance: 0.01),
-                       "no hatch on a hit card")
-
-        // The opened hit (18c): selected, the yellow wash from the left.
-        let selected = firstHit + 2 * hitPitch
-        let wash = shot.rgb(left + 30, selected + 60)
-        XCTAssertTrue(wash[0] > 0.9 && wash[2] < 0.6, "the selected hit's wash \(wash)")
-    }
-
-    /// The states sheet's left column: searching, one character, nothing says it, the helper down, more than 50.
-    func testSearchStates() throws {
-        struct Sheet: View {
-            var body: some View {
-                VStack(alignment: .leading, spacing: 0) {
-                    SearchGroupHead(detail: "… conversations", isFirst: true)
-                    SearchNote("Searching messages…")
-                    SearchNote("Type one more character to search inside messages.")
-                    SearchGroupHead(detail: "0 conversations")
-                    SearchNote("No message in any conversation says “zebra”.")
-                    SearchGroupHead(detail: "— conversations")
-                    SearchNote("Searching inside messages needs the agents helper on optiplex.", command: "systemctl --user start trismegistus-agents")
-                    SearchNote("Showing the newest 50 matches. Add a word to narrow it.")
-                    HStack { Spacer(); SearchSpinner() }.padding(Space.m)
-                }
-                .frame(width: 504).padding(.horizontal, Space.s)
-            }
-        }
-        let shot = try shot("SearchStates", width: 520, height: 420, ground: Ink.surface.sidebarSolid) { Sheet() }
-        // The helper's line in ink, its command under it in secondary.
-        let helper = SearchNote("Searching inside messages needs the agents helper on optiplex.", command: "systemctl --user start trismegistus-agents")
-        let plain = SearchNote("Searching messages…")
-        XCTAssertGreaterThan(fitting(helper.frame(width: 504)).height, fitting(plain.frame(width: 504)).height + 12, "the command on its own line")
-        XCTAssertTrue(shot.contains(Ink.text.primary, in: CGRect(x: 22, y: 0, width: 480, height: 420), tolerance: 0.1), "ink text")
-        XCTAssertTrue(shot.isColor(Space.m + 1.5, Size.missionHead.first + 6, Ink.selection, tolerance: 0.06), "the first head's square")
-    }
-
     /// A find bar in a host that owns its focus.
     private struct Bar: View {
         @State var query: String

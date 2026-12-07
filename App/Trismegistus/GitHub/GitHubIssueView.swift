@@ -21,7 +21,7 @@ struct GitHubIssueView: View {
     @State private var draft = ""
     @State private var confirmingStop = false
     // Opening a run's transcript sets the same keys the main window reads for its section and the Agents selection.
-    @AppStorage("window.section") private var section = WindowSection.chat
+    @AppStorage("window.section") private var section = WindowSection.review
     @AppStorage(WindowSection.agents.selectionKey) private var selectedAgent = ""
     // An answered inbox item selects the next one in the sidebar.
     @AppStorage(WindowSection.github.selectionKey) private var selectedIssue = ""
@@ -100,7 +100,7 @@ struct GitHubIssueView: View {
                 case .none: EmptyView()
                 }
             }
-            DetailTools(section: .github)
+            DetailTools()
         }
     }
 
@@ -256,7 +256,8 @@ struct GitHubIssueView: View {
         NSWorkspace.shared.open(url)
     }
 
-    /// A new relay conversation titled after the issue, its first prompt the issue; then the chat opens.
+    /// A new relay conversation titled after the issue, its first prompt the issue; then the chat opens (in the popover,
+    /// `onOpen`, #95).
     private func startConversation(_ issue: GitHubIssue) {
         busy = true
         Task {

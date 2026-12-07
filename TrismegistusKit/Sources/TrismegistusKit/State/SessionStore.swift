@@ -27,12 +27,6 @@ public final class SessionStore {
     public private(set) var tags: [String: [String]] = [:]
     /// Handoff links, newer id → the older id it continues (`HandoffChain`). Empty from a relay without them.
     public private(set) var links: [String: String] = [:]
-    /// Hermes' connected models; nil until loaded and from a relay without the endpoint (hide the picker then).
-    public private(set) var models: ModelCatalog?
-    /// The sessions with a model of their own; the others use `models.current`.
-    public private(set) var sessionModels: [String: ModelChoice] = [:]
-    /// The sessions with an effort of their own; the others use Hermes' default (#74).
-    public private(set) var sessionEfforts: [String: Effort] = [:]
     /// Open sessions by id.
     public private(set) var sessions: [String: SessionState] = [:]
     /// A row for every listed or open session. The open ones and the RelayClient.maxSubscriptions most recent are
@@ -321,7 +315,7 @@ public final class SessionStore {
         sessionList = try await rest.listSessions()
         await follow()
         await refreshTags()
-        await refreshLinksAndModels()
+        await refreshLinks()
     }
 
     /// Keeps the tags it has when the relay can't be reached; a relay without the endpoint has none.
@@ -329,41 +323,9 @@ public final class SessionStore {
         if let fresh = try? await rest.tags() { tags = fresh }
     }
 
-    /// Like refreshTags: what the relay can't answer stays as it was; a relay without the endpoints has none.
-    public func refreshLinksAndModels() async {
+    /// Like refreshTags: what the relay can't answer stays as it was; a relay without the endpoint has none.
+    public func refreshLinks() async {
         if let fresh = try? await rest.links() { links = fresh }
-        if let fresh = try? await rest.models() { models = fresh }
-        if let fresh = try? await rest.sessionModels() { sessionModels = fresh }
-        if let fresh = try? await rest.sessionEfforts() { sessionEfforts = fresh }
-    }
-
-    /// The model the session's next run uses: its own choice, else the relay's current one.
-    public func model(for id: String) -> ModelChoice? {
-        sessionModels[id] ?? models?.current
-    }
-
-    /// Optimistic like renameSession; keeps what the relay stored.
-    public func setModel(_ id: String, _ choice: ModelChoice) async throws {
-        let old = sessionModels[id]
-        sessionModels[id] = choice
-        do {
-            sessionModels[id] = try await rest.setModel(id, choice)
-        } catch {
-            if sessionModels[id] == choice { sessionModels[id] = old }
-            throw error
-        }
-    }
-
-    /// Optimistic like setModel; nil is Hermes' default. Not copied by a handoff (the relay doesn't copy the model either).
-    public func setEffort(_ id: String, _ effort: Effort?) async throws {
-        let old = sessionEfforts[id]
-        sessionEfforts[id] = effort
-        do {
-            sessionEfforts[id] = try await rest.setEffort(id, effort)
-        } catch {
-            if sessionEfforts[id] == effort { sessionEfforts[id] = old }
-            throw error
-        }
     }
 
     /// Records that `id` continues `from` (nil drops the link); the lists show the thread at once.
@@ -423,8 +385,6 @@ public final class SessionStore {
         try await rest.deleteSession(id)
         sessionList.removeAll { $0.id == id }
         tags[id] = nil
-        sessionModels[id] = nil
-        sessionEfforts[id] = nil
         links = links.filter { $0.key != id && $0.value != id } // the relay drops both sides
         sessions[id] = nil
         await follow()

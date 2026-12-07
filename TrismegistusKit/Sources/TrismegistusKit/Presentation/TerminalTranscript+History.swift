@@ -34,31 +34,6 @@ extension TerminalTranscript {
         return entries
     }
 
-    /// History entries plus the live ones the history doesn't have yet, oldest first. A live entry is the same call as
-    /// an unclaimed history entry of the same tool that started within a minute of it (for commands, also with the
-    /// command the live preview starts, cut with "..."). The history one is kept, full output and all, unless it is
-    /// still waiting for its result.
-    public static func merged(history: [TerminalEntry], live: [TerminalEntry]) -> [TerminalEntry] {
-        var out = history
-        var claimed = Set<Int>()
-        for l in live {
-            guard let i = out.indices.first(where: { !claimed.contains($0) && isSameCall(out[$0], l) }) else {
-                out.append(l)
-                continue
-            }
-            claimed.insert(i)
-            if out[i].awaitsResult { out[i] = l }
-        }
-        return out.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element)
-    }
-
-    private static func isSameCall(_ h: TerminalEntry, _ l: TerminalEntry) -> Bool {
-        guard h.tool == l.tool, abs(h.time - l.time) < 60_000 else { return false }
-        guard l.isCommand, let preview = l.command else { return true }
-        let prefix = preview.hasSuffix("...") ? String(preview.dropLast(3)) : preview
-        return (h.command ?? "").hasPrefix(prefix)
-    }
-
     private static func entry(_ call: HistoryMessage.ToolCall, index: Int, of m: HistoryMessage, sessionID: String) -> TerminalEntry {
         struct Arguments: Decodable { var command: String?; var workdir: String?; var code: String? }
         let args = call.arguments.flatMap { try? JSONDecoder().decode(Arguments.self, from: Data($0.utf8)) }

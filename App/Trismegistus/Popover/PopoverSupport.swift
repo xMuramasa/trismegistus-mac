@@ -49,6 +49,52 @@ enum PopoverFormat {
     }
 }
 
+extension Symbol {
+    /// Open in Hermes Desktop (#95): a square with an arrow out.
+    static let openInDesktop = "arrow.up.forward.square"
+}
+
+/// Hermes Desktop, the workbench (#95): it opens a conversation from `hermes://open/<session id>` and continues it.
+enum HermesDesktop {
+    static let notInstalled = "Hermes Desktop isn't installed"
+
+    /// False when no app handles `hermes://` (asked first, so macOS shows no dialog of its own).
+    @MainActor static func open(_ sessionID: String) -> Bool {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        guard let id = sessionID.addingPercentEncoding(withAllowedCharacters: allowed), let url = URL(string: "hermes://open/\(id)"),
+              NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return false }
+        return NSWorkspace.shared.open(url)
+    }
+}
+
+/// Shows a conversation in the menu bar popover from elsewhere (#95: Review's conversation rows, GitHub's and Agents'
+/// conversation buttons, a clicked notification). `MenuBarExtra` has no API to open its window, so this sets the chat
+/// the popover takes on open (`AppModel.popoverChat`) and clicks the status item's button.
+/// shortcut: finds `NSStatusBarButton` inside AppKit's private `NSStatusBarWindow` and reads its highlight as "the
+/// popover is open"; if a macOS update hides either, the chat opens in Hermes Desktop instead (the fallback below).
+@MainActor enum PopoverChat {
+    static func open(_ sessionID: String, model: AppModel) {
+        guard let button = statusButton() else {
+            if !HermesDesktop.open(sessionID) { model.popoverChat = sessionID } // shown whenever the popover next opens
+            return
+        }
+        model.popoverChat = sessionID
+        // A click on the open popover would close it; open, it takes the chat from `popoverChat` itself.
+        if !button.isHighlighted { button.performClick(nil) }
+    }
+
+    private static func statusButton() -> NSStatusBarButton? {
+        NSApp.windows.lazy.filter { $0.className == "NSStatusBarWindow" }.compactMap { button(in: $0.contentView) }.first
+    }
+
+    private static func button(in view: NSView?) -> NSStatusBarButton? {
+        guard let view else { return nil }
+        if let button = view as? NSStatusBarButton { return button }
+        return view.subviews.lazy.compactMap { button(in: $0) }.first
+    }
+}
+
 /// The last attempt number the client reported, kept through `.connecting` (0: the first connect since launch).
 struct Reconnect {
     private(set) var attempt = 0

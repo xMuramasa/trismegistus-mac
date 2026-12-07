@@ -5,7 +5,7 @@ import FoundationNetworking
 import Testing
 @testable import TrismegistusKit
 
-/// #74: the thinking steps of each answer, the latest thought during a run, and the efforts store.
+/// #74: the thinking steps of each answer and the latest thought during a run.
 @Suite struct ThinkingTimelineTests {
     /// Two turns: the first thinks in three steps (two tool rounds, then the answer), the second doesn't think.
     static let thinking = history(#"""
@@ -83,61 +83,20 @@ import Testing
     }
 }
 
-@Suite struct EffortRESTTests {
-    func rest(_ respond: @escaping @Sendable (URLRequest) -> (Int, String)) -> (RelayREST, FakeHTTP) {
-        let http = FakeHTTP(respond)
-        return (RelayREST(baseURL: relayURL, token: fakeToken, http: http), http)
-    }
-
-    @Test func effortsSkipUnknownValuesAndAMissingEndpointHasNone() async throws {
-        let (api, _) = rest { _ in (200, #"{"sessions":{"a":"xhigh","b":"none","c":"turbo","d":null}}"#) }
-        #expect(try await api.sessionEfforts() == ["a": .xhigh, "b": Effort.none])
-        let (old, _) = rest { _ in (404, #"{"error":{"code":"not_found","message":"not found"}}"#) }
-        #expect(try await old.sessionEfforts() == [:])
-    }
-
-    @Test func setEffortSendsItsWireValueOrNull() async throws {
-        let (api, http) = rest { r in
-            let sent = r.httpBody.flatMap { try? Wire.decode(JSONValue.self, from: $0) }
-            return (200, sent == .object(["effort": .null]) ? #"{"effort":null}"# : #"{"effort":"xhigh"}"#)
-        }
-        #expect(try await api.setEffort("a1", .xhigh) == .xhigh)
-        #expect(try await api.setEffort("a1", nil) == nil)
-        let bodies = http.requests.current.map { r in r.httpBody.flatMap { try? Wire.decode(JSONValue.self, from: $0) } }
-        #expect(http.requests.current.map { "\($0.httpMethod!) \($0.url!.path)" } == ["PUT /api/sessions/a1/effort", "PUT /api/sessions/a1/effort"])
-        let sent: [JSONValue?] = [.object(["effort": .string("xhigh")]), .object(["effort": .null])]
-        #expect(bodies == sent)
-    }
-
-    @Test func labelsAndReasoning() {
-        #expect(Effort.allCases.map(\.label) == ["Off", "Low", "Medium", "High", "Extra high", "Max"])
-        let catalog = ModelCatalog(current: ModelChoice(provider: "a", model: "x"), providers: [
-            try! Wire.decode(ModelCatalog.Provider.self, from: Data(#"{"slug":"a","name":"A","models":[{"id":"x","reasoning":false},{"id":"y"}]}"#.utf8)),
-        ])
-        #expect(!catalog.reasons(ModelChoice(provider: "a", model: "x")))
-        #expect(catalog.reasons(ModelChoice(provider: "a", model: "y")) && catalog.reasons(ModelChoice(provider: "b", model: "x")))
-    }
-}
-
-/// The store's efforts and the WORKING line's thought, against a fake relay and a test clock.
+/// The WORKING line's thought, against a fake relay and a test clock.
 @MainActor @Suite(.timeLimit(.minutes(1)))
-struct EffortStoreTests {
+struct ThoughtStoreTests {
     let clock = TestClock()
-    let refuse = Watched<Bool>(false)
     /// The thought the next history page holds.
     let thought = Watched<String>("Read the tree first.")
     let http: FakeHTTP
     let store: SessionStore
 
     init() {
-        let (refuse, thought) = (refuse, thought)
+        let thought = thought
         http = FakeHTTP { r in
             switch (r.httpMethod ?? "", r.url?.path ?? "") {
             case ("GET", "/api/sessions"): return (200, #"{"data":[{"id":"s1","source":"api_server"}]}"#)
-            case ("GET", "/api/session-efforts"): return (200, #"{"sessions":{"s1":"high"}}"#)
-            case ("PUT", "/api/sessions/s1/effort"):
-                return refuse.current ? (403, #"{"error":{"code":"read_only","message":"read-only session"}}"#) : (200, #"{"effort":"max"}"#)
-            case ("DELETE", "/api/sessions/s1"): return (200, #"{"deleted":true}"#)
             case ("GET", "/api/sessions/s1/messages"):
                 if r.url?.query?.contains("order=latest") == true {
                     return (200, #"{"data":[{"id":1,"role":"user","content":"go"},{"id":2,"role":"assistant","content":"","reasoning":"\#(thought.current)\nmore"}]}"#)
@@ -150,19 +109,6 @@ struct EffortStoreTests {
         let client = RelayClient(relayURL: relayURL, token: fakeToken, transport: FakeTransport(), sleep: { try await clock.sleep(for: $0) })
         store = SessionStore(
             client: client, rest: RelayREST(baseURL: relayURL, token: fakeToken, http: http), sleep: { try await clock.sleep(for: $0) })
-    }
-
-    @Test func effortsLoadWithTheModelsAndSetIsOptimisticWithRollback() async throws {
-        try await store.refreshSessions()
-        #expect(store.sessionEfforts == ["s1": .high])
-        try await store.setEffort("s1", .medium)
-        #expect(store.sessionEfforts["s1"] == .max) // what the relay stored
-        refuse.mutate { $0 = true }
-        await #expect(throws: RelayAPIError.self) { try await store.setEffort("s1", nil) }
-        #expect(store.sessionEfforts["s1"] == .max)
-        refuse.mutate { $0 = false }
-        try await store.deleteSession("s1")
-        #expect(store.sessionEfforts["s1"] == nil)
     }
 
     func latestFetches() -> Int { http.requests.current.filter { $0.url?.query?.contains("order=latest") == true }.count }

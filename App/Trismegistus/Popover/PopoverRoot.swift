@@ -29,7 +29,7 @@ struct PopoverRoot: View {
         Group {
             switch page {
             case .list: home
-            case .chat(let id): ChatPage(sessionID: id) { page = .list }
+            case .chat(let id): ChatPage(sessionID: id) { page = .list }.id(id)
             case .settings: settings
             }
         }
@@ -37,6 +37,12 @@ struct PopoverRoot: View {
         .background(Ink.surface.window)
         .shows(openChat, in: .popover)
         .onChange(of: model.connection, initial: true) { _, state in reconnect.observe(state) }
+        // A chat opened from the window, GitHub, Agents or a notification (#95, `PopoverChat`).
+        .onChange(of: model.popoverChat, initial: true) { _, id in
+            guard let id else { return }
+            page = .chat(id)
+            model.popoverChat = nil
+        }
         .task { await refresh() }
         // A MenuBarExtra window is created once; becoming key is the nearest thing to "the popover opened".
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
@@ -73,7 +79,7 @@ struct PopoverRoot: View {
             TitleRule("Trismegistus").fixedSize()
             Spacer(minLength: Space.s)
             StatusReadout(isConnected ? .linked : .reconnecting, detail: isConnected ? model.deviceName ?? "" : "")
-            EndfieldButton("Open window", symbol: Symbol.window, kind: .quiet, iconOnly: true) {
+            EndfieldButton("Open review console", symbol: Symbol.window, kind: .quiet, iconOnly: true) {
                 openWindow(id: "main")
                 NSApp.activate() // the window may already be open behind other apps
             }

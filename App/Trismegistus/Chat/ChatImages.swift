@@ -137,7 +137,8 @@ struct PasteCatcher: NSViewRepresentable {
 
 /// What a message's image comes from.
 enum MessageImage: Hashable {
-    case chat(ChatImage)
+    /// An image the relay keeps (an attachment or a media path).
+    case stored(ChatImage)
     /// The outbox's own bytes.
     case upload(ImageUpload)
 }
@@ -178,8 +179,8 @@ struct MessageImages: View {
         if let url = files[image] { return url }
         guard let cache = model.store?.images else { return nil }
         let url: URL? = switch image {
-        case .chat(.attachment(let ref)): await cache.attachment(ref)
-        case .chat(.media(let path)): await cache.media(session: sessionID, path: path)
+        case .stored(.attachment(let ref)): await cache.attachment(ref)
+        case .stored(.media(let path)): await cache.media(session: sessionID, path: path)
         case .upload(let upload): await cache.scratch(upload.data, mime: upload.mime)
         }
         files[image] = url
@@ -188,14 +189,14 @@ struct MessageImages: View {
 
     private func pixelSize(_ image: MessageImage) -> CGSize? {
         switch image {
-        case .chat(.attachment(let ref)): CGSize(width: ref.width, height: ref.height)
+        case .stored(.attachment(let ref)): CGSize(width: ref.width, height: ref.height)
         case .upload(let upload): CGSize(width: upload.width, height: upload.height)
-        case .chat(.media): nil
+        case .stored(.media): nil
         }
     }
 
     private func caption(_ image: MessageImage) -> String {
-        if case .chat(.media(let path)) = image { return (path as NSString).lastPathComponent }
+        if case .stored(.media(let path)) = image { return (path as NSString).lastPathComponent }
         return "Image unavailable"
     }
 }

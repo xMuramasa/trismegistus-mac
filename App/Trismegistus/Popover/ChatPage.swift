@@ -9,7 +9,8 @@ struct ChatPage: View {
     let onBack: @MainActor () -> Void
 
     @Environment(AppModel.self) private var model
-    @State private var handingOff: SessionInfo?
+    /// Open in Hermes Desktop found no app for `hermes://`.
+    @State private var desktopMissing = false
 
     /// The thread's newest part, which ChatView shows and sends to.
     private var id: String { model.store?.threadTip(of: sessionID) ?? sessionID }
@@ -30,19 +31,23 @@ struct ChatPage: View {
                 EndfieldButton("Back", symbol: "chevron.left", kind: .quiet, iconOnly: true, shortcut: .cancelAction, action: onBack)
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     TitleRule(info.map(PopoverFormat.title) ?? "Session").lineLimit(1)
-                    HStack(spacing: Space.m) {
-                        Text(PopoverFormat.subtitle(id, info: info, store: model.store)).typeRole(.monoSmall).foregroundStyle(Ink.text.secondary).lineLimit(1)
-                        if let info { ContextMeter(info: info) { handingOff = info } }
-                    }
+                    Text(PopoverFormat.subtitle(id, info: info, store: model.store)).typeRole(.monoSmall).foregroundStyle(Ink.text.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if let info { ModelMenu(info: info) }
+                EndfieldButton("Open in Hermes Desktop", symbol: Symbol.openInDesktop, kind: .quiet, iconOnly: true) {
+                    desktopMissing = !HermesDesktop.open(id)
+                }
             }
             .padding(.horizontal, Space.l).padding(.vertical, Space.m)
+            if desktopMissing {
+                Notice(title: "Hermes Desktop", message: HermesDesktop.notInstalled, isError: true) {
+                    EndfieldButton("Dismiss", symbol: Symbol.close, kind: .quiet, iconOnly: true) { desktopMissing = false }
+                }
+                .padding(.horizontal, Space.l).padding(.bottom, Space.s)
+            }
             ChatView(sessionID: sessionID)
             KeyHintStrip(hints)
         }
-        .handoffSheet($handingOff)
     }
 }
 

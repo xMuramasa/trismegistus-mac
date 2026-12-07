@@ -306,7 +306,7 @@ final class SnapshotTests: XCTestCase {
     }
 
     func testRunLineAndWorkLine() throws {
-        let hints = [(key: "⌘↩", action: "steer"), (key: "⌘.", action: "stop"), (key: "⌘⌥T", action: "terminal"), (key: "⌘K", action: "conversations")]
+        let hints = [(key: "⌘↩", action: "steer"), (key: "⌘.", action: "stop"), (key: "⌘K", action: "conversations")]
         try snap("RunLine", width: 700) {
             VStack(spacing: 8) {
                 RunLine("Run active", isActive: true, clock: "00:36", hints: hints)
@@ -360,59 +360,7 @@ final class SnapshotTests: XCTestCase {
         }
     }
 
-    /// The Commands log as the app stacks it (`CommandsView`), from the band down.
-    private func commandsLog(oneLine: Bool) -> some View {
-        var hovered = TerminalEntryView(time: "14:02:57", tool: "vision_analyze", command: "/tmp/tm-jobs.png: does the prompt column match?", duration: 0.1, oneLine: oneLine, timeWidth: Size.toolRow.timeDated)
-        hovered.forceHovered = true
-        let entries = Group {
-            TerminalEntryView(time: "14:03:04", tool: "terminal", command: "\n  cua-driver screenshot --window Trismegistus --out /tmp/tm-commands.png\nls", exitCode: 0, oneLine: oneLine, timeWidth: Size.toolRow.timeDated)
-            hovered
-            TerminalEntryView(time: "14:02:24", tool: "web_extract", command: "https://penpot.app/", duration: 4.2, oneLine: oneLine, timeWidth: Size.toolRow.timeDated)
-            TerminalEntryView(time: "14:01:18", tool: "terminal", detail: "~/Projects/homelab", command: "cua-driver focus --app Trismegistus --space 2",
-                              output: "no such space", exitCode: 1, duration: 0.5, startsFolded: false, oneLine: oneLine, timeWidth: Size.toolRow.timeDated)
-            TerminalEntryView(time: "14:01:02", tool: "read_file", command: "{\"path\":\"SPEC.md\"}", failed: true, duration: 0.1, oneLine: oneLine, timeWidth: Size.toolRow.timeDated)
-            TerminalEntryView(time: "3 Nov 22:40:12", tool: "terminal", command: "sleep 30", isRunning: true, startedAt: .now, oneLine: oneLine, timeWidth: Size.toolRow.timeDated)
-        }
-        return VStack(alignment: .leading, spacing: 0) {
-            DetailHeader {
-                Text(verbatim: "All conversations")
-            } subtitle: {
-                Text(verbatim: "1741 calls · 5 failed")
-            } trailing: {
-                HStack(spacing: 8) {
-                    FilterChip(title: "One line", symbol: "text.justify", isOn: oneLine) {}
-                    FilterChip(title: "Failed", symbol: "exclamationmark.triangle", isOn: false) {}
-                }
-            }
-            VStack(alignment: .leading, spacing: 32) {
-                VStack(alignment: .leading, spacing: 0) {
-                    CommandGroupHead(title: "Swift app", calls: 69, failed: 2, isOpen: true, onOpen: {}, onFold: {})
-                    Group {
-                        if oneLine {
-                            VStack(spacing: 0) { entries }
-                                .background { Rectangle().fill(Ink.surface.raised).shadow(Shadow.card) }
-                        } else {
-                            VStack(alignment: .leading, spacing: 24) { entries }
-                        }
-                    }
-                    .padding(.top, 12)
-                    CommandGroupFoot(shown: 6, total: 69, onMore: {}).padding(.top, 8)
-                }
-                CommandGroupHead(title: "Compare Open Design vs Penpot", calls: 66, failed: 0, isOpen: false, onOpen: {}, onFold: {})
-            }
-            .padding(16)
-        }
-    }
-
-    func testCommandsLogOneLine() throws {
-        try snap("CommandsLogOneLine", width: 900) { commandsLog(oneLine: true) }
-    }
-
-    func testCommandsLogCards() throws {
-        try snap("CommandsLogCards", width: 900) { commandsLog(oneLine: false) }
-    }
-
-    /// The cards under the chat's `>_ n COMMANDS` chip, at the chat column's width, and in the terminal pane's.
+    /// The cards under the chat's `>_ n COMMANDS` chip, at the chat column's width, and narrower.
     func testChatCommandCards() throws {
         let cards = VStack(alignment: .leading, spacing: 24) {
             TerminalEntryView(time: "21:27:08", tool: "terminal", command: "git -C ~/Projects/open-design log --oneline -5", duration: 4.8)
